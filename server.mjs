@@ -16,7 +16,42 @@ const services = [
 ];
 const announcementCategories = ['Berita Desa','Himbauan','Informasi Penting','Pengumuman'];
 const defaultProfile = () => ({name:'Desa Contoh', district:'', regency:'', address:'', phone:'', email:'', headName:'', logo:''});
-const defaultSettings = () => ({numberFormat:'{urut}/{kode}/{bulanRomawi}/{tahun}'});
+const DEFAULT_NUMBER_FORMAT = '{urut}/{kode}/{bulanRomawi}/{tahun}';
+const defaultSettings = () => ({
+  // numberFormat dipertahankan sebagai format lama/umum untuk kompatibilitas;
+  // format yang benar-benar dipakai ada di numberFormats per layanan.
+  numberFormat: DEFAULT_NUMBER_FORMAT,
+  numberFormats: Object.fromEntries(services.map(service =>
+    [service.id, {format:DEFAULT_NUMBER_FORMAT, code:service.code}]))
+});
+/* Migrasi lunak pengaturan nomor surat: settings lama hanya punya format
+   tunggal (numberFormat) -> dipetakan ke semua layanan. Settings baru
+   punya numberFormats per layanan; layanan yang belum ada dilengkapi
+   dari format lama/default dan kode bawaan layanan. */
+function normalizeSettings(raw) {
+  const settings = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+  const legacyFormat = typeof settings.numberFormat === 'string' && settings.numberFormat.trim()
+    ? settings.numberFormat.trim() : DEFAULT_NUMBER_FORMAT;
+  const perService = (settings.numberFormats && typeof settings.numberFormats === 'object' && !Array.isArray(settings.numberFormats))
+    ? settings.numberFormats : {};
+  const numberFormats = {};
+  for (const service of services) {
+    const entry = perService[service.id];
+    const format = entry && typeof entry.format === 'string' && entry.format.trim()
+      ? entry.format.trim() : legacyFormat;
+    const code = entry && typeof entry.code === 'string' && entry.code.trim()
+      ? entry.code.trim() : service.code;
+    numberFormats[service.id] = {format, code};
+  }
+  return {...settings, numberFormat:legacyFormat, numberFormats};
+}
+function serviceNumberSetting(service) {
+  const entry = data.settings?.numberFormats?.[service?.id];
+  return {
+    format: entry?.format || data.settings?.numberFormat || DEFAULT_NUMBER_FORMAT,
+    code: entry?.code || service?.code || ''
+  };
+}
 
 function passwordHash(password, salt) {
   return scryptSync(password, salt, 64);
@@ -54,7 +89,7 @@ function normalize(state) {
   next.accounts = Array.isArray(next.accounts) ? next.accounts : [];
   next.requests = Array.isArray(next.requests) ? next.requests : [];
   next.profile = {...defaultProfile(), ...(next.profile || {})};
-  next.settings = {...defaultSettings(), ...(next.settings || {})};
+  next.settings = normalizeSettings(next.settings);
   next.announcements = Array.isArray(next.announcements) ? next.announcements : [];
   next.culture = Array.isArray(next.culture) ? next.culture : [];
   const dusun = new Set(Array.isArray(next.dusun) ? next.dusun.filter(Boolean) : []);
@@ -216,10 +251,10 @@ function letterNumber(service, reviewedIso) {
   const count = data.requests.filter(entry =>
     entry.status === 'approved' && entry.number &&
     (String(entry.reviewed || '').startsWith(year) || entry.number.endsWith('/'+year))).length + 1;
-  const format = data.settings.numberFormat || defaultSettings().numberFormat;
+  const {format, code} = serviceNumberSetting(service);
   return format
     .replaceAll('{urut}', String(count).padStart(3,'0'))
-    .replaceAll('{kode}', service.code)
+    .replaceAll('{kode}', code)
     .replaceAll('{bulanRomawi}', romanMonths[month-1])
     .replaceAll('{bulan}', String(month).padStart(2,'0'))
     .replaceAll('{tahun}', year);
@@ -387,13 +422,42 @@ async function handler(req,res) {
     if (method === 'POST' && path === '/api/settings') {
       requireAdmin(user);
       const body = await readBody(req);
-      const numberFormat = field(body.numberFormat,80);
-      if (!numberFormat.includes('{urut}')) problem(400,'Format nomor surat harus memuat {urut}.');
-      if (!/^[A-Za-z0-9{} /._-]+$/.test(numberFormat)) problem(400,'Format nomor surat mengandung karakter yang tidak diizinkan.');
-      const unknown = [...numberFormat.matchAll(/\{(\w+)\}/g)].map(match => match[1])
-        .filter(name => !['urut','kode','bulan','bulanRomawi','tahun'].includes(name));
-      if (unknown.length) problem(400,'Penanda tidak dikenal: {'+unknown[0]+'}. Pakai {urut}, {kode}, {bulan}, {bulanRomawi}, atau {tahun}.');
-      await commit({...data,settings:{...data.settings,numberFormat}});
+      const validateFormat = (value, label) => {
+        const format = field(value,80);
+        if (!format.includes('{urut}')) problem(400,'Format nomor surat '+label+' harus memuat {urut}.');
+        if (!/^[A-Za-z0-9{} /._-]+$/.test(format)) problem(400,'Format nomor surat '+label+' mengandung karakter yang tidak diizinkan.');
+        const unknown = [...format.matchAll(/\{(\w+)\}/g)].map(match => match[1])
+          .filter(name => !['urut','kode','bulan','bulanRomawi','tahun'].includes(name));
+        if (unknown.length) problem(400,'Penanda tidak dikenal: {'+unknown[0]+'}. Pakai {urut}, {kode}, {bulan}, {bulanRomawi}, atau {tahun}.');
+        return format;
+      };
+      const current = normalizeSettings(data.settings);
+      let settings;
+      if (body.numberFormats && typeof body.numberFormats === 'object' && !Array.isArray(body.numberFormats)) {
+        // Format per layanan: {numberFormats:{domisili:{format,code},...}}
+        const numberFormats = {...current.numberFormats};
+        for (const service of services) {
+          const entry = body.numberFormats[service.id];
+          if (entry === undefined) continue;
+          if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+            problem(400,'Pengaturan nomor surat '+service.name+' tidak valid.');
+          }
+          const format = validateFormat(entry.format, service.name);
+          const code = field(entry.code,20);
+          if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(code)) {
+            problem(400,'Kode layanan '+service.name+' hanya boleh huruf, angka, titik, garis miring, garis bawah, atau strip.');
+          }
+          numberFormats[service.id] = {format, code};
+        }
+        settings = {...current, numberFormats};
+      } else {
+        // Kompatibilitas lama: satu format untuk semua layanan.
+        const numberFormat = validateFormat(body.numberFormat, '');
+        const numberFormats = Object.fromEntries(services.map(service =>
+          [service.id, {format:numberFormat, code:current.numberFormats[service.id].code}]));
+        settings = {...current, numberFormat, numberFormats};
+      }
+      await commit({...data,settings});
       return json(res,200,data.settings);
     }
     if (method === 'POST' && path === '/api/password') {

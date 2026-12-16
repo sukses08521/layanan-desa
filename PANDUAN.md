@@ -61,8 +61,12 @@ warga memakai 3 tab bawah — **Berita Desa** (pengumuman + dashboard),
   verifikasi, dan cetak surat (petugas), sama seperti sebelumnya.
 - **Profil Desa** — logo, nama, kecamatan/kabupaten, alamat, telepon, email,
   dan nama kepala desa. Petugas mengeditnya di halaman yang sama; kop surat
-  cetak otomatis memakai profil ini. Isi nama desa asli di sini agar kop tidak
-  lagi bertuliskan Desa Contoh.
+  cetak otomatis memakai profil ini dengan urutan bertingkat
+  `PEMERINTAH KABUPATEN <kabupaten>` / `KECAMATAN <kecamatan>` /
+  `DESA <desa>`, lalu alamat dan telepon/email di bawah garis kop. Nama
+  boleh ditulis dengan atau tanpa kata Kabupaten/Kecamatan/Desa, tidak akan
+  didobelkan; baris kabupaten/kecamatan yang kosong tidak dicetak. Isi nama
+  desa asli di sini agar kop tidak lagi bertuliskan Desa Contoh.
 - **Pengumuman** — petugas menerbitkan berita desa, himbauan, informasi
   penting, atau pengumuman, boleh dengan gambar dan disematkan di atas.
   Pengumuman langsung muncul di dashboard/Berita Desa warga. Bisa edit/hapus.
@@ -75,9 +79,14 @@ warga memakai 3 tab bawah — **Berita Desa** (pengumuman + dashboard),
 - **Kearifan Lokal Desa** — petugas mengelola tulisan + gambar budaya,
   tradisi, dan potensi desa; warga membacanya.
 - **Pengaturan** — ganti kata sandi akun sendiri. Petugas juga mengatur
-  format nomor surat, misalnya `{urut}/{kode}/{bulanRomawi}/{tahun}`
-  menghasilkan `001/SKD/XII/2026` (kode: SKD domisili, SKU usaha, SKP
-  pengantar). Nomor lama tetap utuh dan ikut terhitung urutannya.
+  format nomor surat **per jenis layanan**: tiap layanan (domisili, usaha,
+  pengantar) punya format dan kode `{kode}` sendiri yang bisa diubah,
+  lengkap dengan contoh hasilnya, misalnya `{urut}/{kode}/{bulanRomawi}/{tahun}`
+  menghasilkan `001/SKD/XII/2026` (kode awal: SKD domisili, SKU usaha, SKP
+  pengantar). Penanda yang dikenal: `{urut}`, `{kode}`, `{bulanRomawi}`,
+  `{bulan}`, `{tahun}`; `{urut}` wajib ada. Nomor urut berjalan global per
+  tahun untuk semua layanan, dan nomor lama tetap utuh serta ikut terhitung
+  urutannya.
 - **Pembaruan aplikasi Android** — aplikasi warga memeriksa
   `GET /api/app-version`; bila `versionCode` di server lebih besar, aplikasi
   mengunduh APK dari `/layanan-desa-warga.apk`. Setiap merilis APK baru:
