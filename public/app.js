@@ -7,6 +7,7 @@ const dateFormat = new Intl.DateTimeFormat('id-ID',{dateStyle:'long',timeZone:'A
 let user, services, profile, settings, dusunList=[], ownResident, announcementCategories=[];
 let timer, known, allItems=[], filter='all', query='', page='dashboard';
 let announcements=[], cultureItems=[], residentsData=[];
+let notifications=[], appVersionInfo=null, notifReadIds=new Set();
 const wargaView = {dusun:'all', rt:'', rw:'', q:'', sortKey:'name', sortDir:1};
 const icons={
  domisili:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -59,6 +60,137 @@ function wargaTabForPage(current) {
   if (current === 'pengajuan') return 'pengajuan';
   if (current === 'status' || current === 'layanan') return 'status';
   return 'berita';
+}
+
+/* Notifikasi diturunkan dari data yang sudah ada (tanpa tabel baru).
+   Status baca disimpan per akun di localStorage perangkat ini. */
+function buildNotifications(input) {
+  const items = [];
+  const serviceName = id => (input.services || []).find(item => item.id === id)?.name || 'Surat';
+  const snippet = text => String(text || '').replace(/\s+/g,' ').trim().slice(0,120);
+  for (const item of input.announcements || []) {
+    items.push({id:'ann:'+item.id, kind:'pengumuman', icon:'pengumuman',
+      title:(item.category || 'Pengumuman')+': '+item.title, body:snippet(item.body),
+      date:item.created, page:'pengumuman'});
+  }
+  for (const item of input.culture || []) {
+    items.push({id:'culture:'+item.id, kind:'kearifan', icon:'kearifan',
+      title:'Kearifan lokal: '+item.title, body:snippet(item.body),
+      date:item.created, page:'kearifan'});
+  }
+  for (const item of input.requests || []) {
+    if (input.admin) {
+      if (item.status === 'pending') items.push({id:'req-pending:'+item.id, kind:'pengajuan', icon:'layanan',
+        title:'Pengajuan baru menunggu verifikasi',
+        body:item.resident.name+' · '+serviceName(item.service)+' · '+item.purpose,
+        date:item.created, page:'layanan', requestId:item.id});
+    } else {
+      const label = {pending:'Pengajuan menunggu verifikasi', approved:'Pengajuan disetujui',
+        rejected:'Pengajuan ditolak'}[item.status] || 'Status pengajuan berubah';
+      items.push({id:'req:'+item.id+':'+item.status, kind:'status', icon:'layanan',
+        title:label,
+        body:serviceName(item.service)+(item.number ? ' · Nomor '+item.number : '')+
+          (item.status === 'rejected' && item.reason ? ' · '+item.reason : ''),
+        date:item.reviewed || item.created, page:'status', requestId:item.id});
+    }
+  }
+  const version = input.appVersion;
+  if (version && version.versionCode) {
+    const installed = Number(input.installedVersionCode);
+    const hasBridge = Number.isFinite(installed) && installed > 0;
+    if (!hasBridge || Number(version.versionCode) > installed) {
+      items.push({id:'app-update:'+version.versionCode, kind:'pembaruan', icon:'pengaturan',
+        title:'Pembaruan aplikasi tersedia v'+(version.versionName || version.versionCode),
+        body:version.notes || 'Ketuk untuk mengunduh versi aplikasi terbaru.',
+        date:version.date || new Date().toISOString(), action:'update', apkUrl:version.apkUrl});
+    }
+  }
+  return items.sort((a,b) => String(b.date).localeCompare(String(a.date))).slice(0,50);
+}
+function notifStorageKey() { return 'ld-notif-read-'+(user ? user.nik : ''); }
+function loadNotifRead() {
+  try { notifReadIds = new Set(JSON.parse(localStorage.getItem(notifStorageKey()) || '[]')); }
+  catch { notifReadIds = new Set(); }
+}
+function saveNotifRead() {
+  try { localStorage.setItem(notifStorageKey(), JSON.stringify([...notifReadIds].slice(-200))); } catch {}
+}
+function installedVersionCode() {
+  try { return window.LayananDesaApp?.getVersionCode?.(); } catch { return undefined; }
+}
+function recomputeNotifications() {
+  if (!user) { notifications = []; return; }
+  notifications = buildNotifications({admin:isAdmin(), services, announcements,
+    culture:cultureItems, requests:allItems, appVersion:appVersionInfo,
+    installedVersionCode:installedVersionCode()});
+  renderNotifBadge();
+  if (document.querySelector('#notifPanel')?.classList.contains('open')) renderNotifPanel();
+}
+async function loadNotificationSources() {
+  const [ann, culture, version] = await Promise.allSettled([
+    api('announcements'), api('culture'),
+    fetch('/api/app-version').then(r => r.ok ? r.json() : null)
+  ]);
+  if (ann.status === 'fulfilled') announcements = ann.value;
+  if (culture.status === 'fulfilled') cultureItems = culture.value;
+  if (version.status === 'fulfilled' && version.value) {
+    appVersionInfo = {...version.value, date:appVersionInfo?.date || new Date().toISOString()};
+  }
+  recomputeNotifications();
+}
+function unreadCount() { return notifications.filter(item => !notifReadIds.has(item.id)).length; }
+function renderNotifBadge() {
+  const badge = document.querySelector('#notifBadge');
+  const bell = document.querySelector('#notifBell');
+  if (!badge || !bell) return;
+  const count = unreadCount();
+  badge.hidden = count === 0;
+  badge.textContent = count > 99 ? '99+' : String(count);
+  bell.setAttribute('aria-label', count ? 'Notifikasi, '+count+' belum dibaca' : 'Notifikasi');
+}
+function renderNotifPanel() {
+  const panel = document.querySelector('#notifPanel');
+  if (!panel) return;
+  const count = unreadCount();
+  panel.innerHTML = '<div class="notif-head"><strong>Notifikasi</strong>'
+    + (count ? '<button type="button" class="notif-mark-all" id="notifMarkAll">Tandai semua dibaca</button>' : '')
+    + '</div><div class="notif-list">'
+    + (notifications.length ? notifications.map(item =>
+        '<button type="button" class="notif-item'+(notifReadIds.has(item.id) ? '' : ' unread')+'" data-notif="'+escape(item.id)+'">'
+        + '<span class="notif-icon" aria-hidden="true">'+(navIcons[item.icon] || navIcons.pengumuman)+'</span>'
+        + '<span class="notif-text"><strong>'+escape(item.title)+'</strong>'
+        + (item.body ? '<small>'+escape(item.body)+'</small>' : '')
+        + '<small class="notif-time">'+relative(item.date)+'</small></span>'
+        + (notifReadIds.has(item.id) ? '' : '<span class="notif-dot" aria-hidden="true"></span>')
+        + '</button>').join('')
+      : '<p class="empty">Belum ada notifikasi.</p>')
+    + '</div>';
+  const markAll = panel.querySelector('#notifMarkAll');
+  if (markAll) markAll.onclick = () => {
+    for (const item of notifications) notifReadIds.add(item.id);
+    saveNotifRead(); renderNotifBadge(); renderNotifPanel();
+  };
+  for (const button of panel.querySelectorAll('[data-notif]')) {
+    button.onclick = () => openNotification(button.dataset.notif);
+  }
+}
+function closeNotifPanel() {
+  document.querySelector('#notifPanel')?.classList.remove('open');
+  document.querySelector('#notifBell')?.setAttribute('aria-expanded','false');
+}
+async function openNotification(id) {
+  const item = notifications.find(entry => entry.id === id);
+  if (!item) return;
+  notifReadIds.add(item.id); saveNotifRead(); renderNotifBadge(); closeNotifPanel();
+  if (item.action === 'update') {
+    try {
+      if (window.LayananDesaApp?.startUpdate) { window.LayananDesaApp.startUpdate(); return; }
+    } catch {}
+    if (item.apkUrl) window.location.href = item.apkUrl;
+    return;
+  }
+  if (item.page) await showPage(item.page).catch(error => notify(error.message));
+  if (item.requestId) openRequest(item.requestId);
 }
 async function api(path, body) {
   const response = await fetch('/api/'+path, body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -121,6 +253,7 @@ function notify(message, item) {
 function login() {
   clearInterval(timer);
   user = undefined;
+  notifications = []; appVersionInfo = null; notifReadIds = new Set();
   identity.textContent = '';
   alerts.replaceChildren();
   if (dialog.open) dialog.close();
@@ -144,13 +277,31 @@ async function startApp() {
   announcementCategories = session.announcementCategories || ['Pengumuman'];
   known = null;
   page = 'dashboard';
-  identity.innerHTML = '<span class="avatar" aria-hidden="true">'+escape(initials(user.name))+'</span><span class="identity-text">'+escape(user.name)+'<small>'+(isAdmin()?'Petugas desa':'Warga')+'</small></span> <button class="secondary" id="logout">Keluar</button>';
+  loadNotifRead();
+  identity.innerHTML = '<span class="avatar" aria-hidden="true">'+escape(initials(user.name))+'</span><span class="identity-text">'+escape(user.name)+'<small>'+(isAdmin()?'Petugas desa':'Warga')+'</small></span>'
+    + (isAdmin() ? '' : '<button class="icon-button header-settings" id="headerSettings" aria-label="Pengaturan" title="Pengaturan">'+navIcons.pengaturan+'</button>')
+    + '<span class="notif-wrap"><button class="icon-button" id="notifBell" aria-label="Notifikasi" aria-expanded="false" aria-haspopup="true">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>'
+    + '<span class="notif-badge" id="notifBadge" hidden></span></button>'
+    + '<div class="notif-panel" id="notifPanel" role="dialog" aria-label="Daftar notifikasi"></div></span>'
+    + ' <button class="secondary" id="logout">Keluar</button>';
   document.querySelector('#logout').onclick = async () => {
     try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
   };
+  const headerSettings = document.querySelector('#headerSettings');
+  if (headerSettings) headerSettings.onclick = () => { closeNotifPanel(); showPage('pengaturan').catch(error => notify(error.message)); };
+  document.querySelector('#notifBell').onclick = async event => {
+    event.stopPropagation();
+    const panel = document.querySelector('#notifPanel');
+    const open = panel.classList.toggle('open');
+    event.currentTarget.setAttribute('aria-expanded', String(open));
+    if (open) { renderNotifPanel(); loadNotificationSources().catch(() => {}); }
+  };
+  document.querySelector('#notifPanel').onclick = event => event.stopPropagation();
   renderShell();
   await showPage('dashboard');
   await refresh();
+  loadNotificationSources().catch(() => {});
   clearInterval(timer);
   timer = setInterval(refresh,2500);
 }
@@ -241,6 +392,7 @@ function announcementCard(item) {
 }
 async function pageDashboard(box) {
   announcements = await api('announcements');
+  recomputeNotifications();
   box.innerHTML = `<section class="hero compact"><p class="eyebrow">${isAdmin()?'Web petugas':'Portal warga'} · ${escape(profile.name)}</p>
     <h1>${greeting()}, ${escape(user.name)}</h1>
     <p>${isAdmin() ? 'Verifikasi pengajuan warga, kelola data dan pengumuman desa.' : 'Pilih surat yang ingin Anda ajukan, pantau hasilnya, dan ikuti informasi terbaru desa.'}</p>
@@ -306,6 +458,7 @@ function announcementForm(item) {
 }
 async function pagePengumuman(box) {
   announcements = await api('announcements');
+  recomputeNotifications();
   box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Pengumuman</h1>
     <p class="sub">Berita desa, himbauan, dan informasi penting dari pemerintah ${escape(profile.name)}.</p></div>
     ${isAdmin() ? '<button id="newAnn">+ Pengumuman baru</button>' : ''}</div>
@@ -584,6 +737,7 @@ function residentForm(item) {
 
 async function pageKearifan(box) {
   cultureItems = await api('culture');
+  recomputeNotifications();
   box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Kearifan Lokal Desa</h1>
     <p class="sub">Budaya, tradisi, dan potensi ${escape(profile.name)}.</p></div>
     ${isAdmin() ? '<button id="newCulture">+ Tambah konten</button>' : ''}</div>
@@ -707,6 +861,7 @@ async function refresh() {
     }
     known = new Set(items.map(item => item.id));
     allItems = items;
+    recomputeNotifications();
     renderRows();
   } catch (error) {
     if (currentUser !== user) return;
@@ -845,6 +1000,8 @@ window.addEventListener('beforeinstallprompt', event => {
   bar.append(yes,no);
   alerts.append(bar);
 });
+document.addEventListener('click', () => closeNotifPanel());
+document.addEventListener('keydown', event => { if (event.key === 'Escape') closeNotifPanel(); });
 startApp().catch(error => {
   login();
   if (error.status !== 401) notify('Server belum dapat dijangkau.');

@@ -201,12 +201,16 @@ footer{max-width:1160px;margin:auto;padding:0 24px 34px;color:var(--muted);font-
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
-@page{size:A4;margin:24mm}
+/* Cetak surat bersih: margin kertas 0 menekan header/footer bawaan browser
+   (URL/tanggal/nomor halaman), jarak kertas diberikan padding area surat.
+   Kop bertingkat tetap tercetak karena bagian dari surat. */
+@page{size:A4 portrait;margin:0}
 @media print{
-  header,main,#alerts,dialog,footer,.skip{display:none!important}
-  body{background:white}
+  header,main,#alerts,dialog,footer,.skip,.bottom-tabs,.drawer-toggle,.drawer-overlay,.notif-panel{display:none!important}
+  html,body{margin:0;padding:0;background:white}
   #letter{display:block}
-  .sheet{border:0;margin:0;padding:0}
+  .sheet{border:0;margin:0;padding:20mm 18mm;box-shadow:none;
+    -webkit-print-color-adjust:exact;print-color-adjust:exact}
   .signature{break-inside:avoid}
 }
 
@@ -351,3 +355,81 @@ button.sort:hover{background:none;filter:none;transform:none;color:var(--leaf)}
   .layout.role-admin .page{padding-top:52px}
 }
 @media(max-width:560px){.quick-menu{grid-template-columns:repeat(2,1fr)}}
+
+/* ===== Notifikasi lonceng + ikon header ===== */
+#identity{position:relative}
+.icon-button{position:relative;display:inline-grid;place-items:center;width:44px;height:44px;min-height:44px;
+  padding:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;
+  border:1px solid rgba(255,255,255,.3);box-shadow:none;flex:none}
+.icon-button svg{width:22px;height:22px}
+.icon-button:hover{background:rgba(255,255,255,.22)}
+.header-settings{display:none}
+.notif-wrap{position:relative;display:inline-flex}
+.notif-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;
+  border-radius:99px;background:#ef4444;color:#fff;font-size:.68rem;font-weight:850;
+  display:grid;place-items:center;border:2px solid var(--green);line-height:1}
+.notif-badge[hidden]{display:none}
+.notif-panel{position:absolute;top:calc(100% + 14px);right:0;width:min(380px,92vw);max-height:min(70dvh,560px);
+  overflow:auto;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:20px;
+  box-shadow:var(--shadow-lg);z-index:45;display:none;text-align:left}
+.notif-panel.open{display:block;animation:rise .25s ease both}
+.notif-head{position:sticky;top:0;background:#fff;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;padding:15px 17px 11px;border-bottom:1px solid var(--line);z-index:1}
+.notif-head strong{font-size:1.02rem}
+.notif-mark-all{background:none;border:0;box-shadow:none;color:var(--green-2);min-height:36px;
+  padding:6px 8px;font-size:.83rem;font-weight:800}
+.notif-mark-all:hover{background:#eef4ea;transform:none;filter:none}
+.notif-list{display:grid}
+.notif-item{display:flex;align-items:flex-start;gap:11px;width:100%;text-align:left;background:#fff;color:var(--ink);
+  border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:13px 16px;min-height:0}
+.notif-item:last-child{border-bottom:0}
+.notif-item:hover{background:#f6faf2;transform:none;filter:none}
+.notif-item.unread{background:#f2f9e8}
+.notif-icon{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;
+  background:#ecfccb;color:var(--green-2)}
+.notif-icon svg{width:20px;height:20px}
+.notif-text{flex:1;min-width:0;display:grid;gap:2px}
+.notif-text strong{font-size:.92rem;line-height:1.35;overflow-wrap:anywhere}
+.notif-text small{color:#476356;font-weight:550;overflow-wrap:anywhere}
+.notif-text .notif-time{color:var(--muted);font-size:.76rem;font-weight:700}
+.notif-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--leaf);margin-top:6px}
+
+/* ===== HP: simpel, modern, tab bawah freeze ===== */
+@media(max-width:960px){
+  /* Pengaturan warga selalu terjangkau dari header HP */
+  .header-settings{display:inline-grid}
+  /* 3 tab warga freeze: menempel di bawah, tidak ikut bergeser */
+  .bottom-tabs{position:fixed;left:0;right:0;bottom:0;transform:translateZ(0);will-change:transform;
+    padding-bottom:calc(8px + env(safe-area-inset-bottom))}
+  main{padding:20px 14px calc(132px + env(safe-area-inset-bottom))}
+  .bar{min-height:60px;padding:8px 14px}
+  .brand{font-size:1.02rem}
+  .brand img{width:34px;height:34px}
+  .hero{border-radius:24px;padding:24px 20px}
+  .hero.compact{margin-bottom:18px}
+  .hero h1{font-size:clamp(1.65rem,7vw,2.2rem)}
+  .page-title{font-size:1.65rem;margin-bottom:14px}
+  .panel{border-radius:18px;padding:19px}
+  .stats{gap:10px;margin-bottom:18px}
+  .stat{padding:15px 16px;border-radius:16px}
+  .stat b{font-size:1.55rem}
+  .quick-menu{grid-template-columns:repeat(4,1fr);gap:9px;margin-bottom:20px}
+  .quick-item{padding:13px 4px;border-radius:16px;font-size:.74rem;gap:5px}
+  .quick-item svg{width:22px;height:22px}
+  .content-grid{grid-template-columns:1fr;gap:13px}
+  .content-card{border-radius:18px}
+  .content-card>img{height:150px}
+  .services{gap:12px}
+  .service{border-radius:18px;padding:18px}
+  .section-heading{align-items:center}
+  .notif-panel{position:fixed;top:68px;right:10px;left:10px;width:auto;max-height:calc(100dvh - 190px)}
+}
+@media(max-width:560px){
+  #identity{gap:8px}
+  #identity .avatar{display:none}
+  .brand small{display:none}
+  #identity .secondary{min-height:44px;padding:8px 12px}
+  .quick-menu{grid-template-columns:repeat(4,1fr)}
+  .row{padding:13px 12px}
+  dialog{padding:20px;border-radius:20px}
+}
