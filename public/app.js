@@ -251,6 +251,7 @@ function notify(message, item) {
 }
 
 function login() {
+  document.querySelectorAll('body > .bottom-tabs').forEach(el => el.remove());
   clearInterval(timer);
   user = undefined;
   notifications = []; appVersionInfo = null; notifReadIds = new Set();
@@ -348,6 +349,11 @@ function renderShell() {
       showPage(target).catch(error => notify(error.message));
     };
   }
+  // Tab bawah freeze: pindah ke <body> agar position:fixed benar-benar
+  // menempel ke layar, tidak terikat kontainer beranimasi di dalam <main>.
+  document.querySelectorAll('body > .bottom-tabs').forEach(el => el.remove());
+  const tabs = app.querySelector('.bottom-tabs');
+  if (tabs) document.body.appendChild(tabs);
 }
 function closeDrawer() {
   app.querySelector('#sidenav')?.classList.remove('open');
@@ -364,7 +370,7 @@ async function showPage(next) {
   const box = document.querySelector('#page');
   if (!box) return;
   box.innerHTML = '<p class="empty">Memuat…</p>';
-  for (const button of app.querySelectorAll('[data-tab]')) {
+  for (const button of document.querySelectorAll('[data-tab]')) {
     const active = button.dataset.tab === wargaTabForPage(page);
     button.classList.toggle('active', active);
     button.setAttribute('aria-current', active ? 'page' : 'false');
