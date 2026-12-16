@@ -27,6 +27,7 @@ const greeting=()=>{const h=Number(new Intl.DateTimeFormat('id-ID',{hour:'numeri
 const titles = {pending:'Menunggu verifikasi',approved:'Disetujui',rejected:'Ditolak'};
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate = value => dateFormat.format(new Date(value));
+const formatDateTime = value => new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Jakarta'}).format(new Date(value)).replace(' pukul ',' · ') + ' WIB';
 const formatBirth = value => value ? new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z')) : '';
 const serviceFor = id => services.find(service => service.id === id);
 const formData = form => Object.fromEntries(new FormData(form));
@@ -392,13 +393,22 @@ function announcementCard(item) {
   return `<article class="content-card">${item.image ? '<img src="'+item.image+'" alt="">' : ''}
     <div class="content-body"><span class="badge">${escape(item.category)}</span>${item.pinned ? ' <span class="badge pin">Disematkan</span>' : ''}
     <h3>${escape(item.title)}</h3><p>${escape(item.body)}</p>
-    <small>${formatDate(item.created)} · ${relative(item.created)}</small>
+    <small>${formatDateTime(item.created)} · ${relative(item.created)}</small>
     ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-ann="'+item.id+'">Edit</button><button class="secondary danger" data-del-ann="'+item.id+'">Hapus</button></div>' : ''}
     </div></article>`;
 }
 async function pageDashboard(box) {
   announcements = await api('announcements');
   recomputeNotifications();
+  if (!isAdmin()) {
+    const terbaru = [...announcements].sort((a,b) => new Date(b.created) - new Date(a.created));
+    box.innerHTML = `<h1 class="page-title">${escape(user.name)}</h1>
+      <section><div class="section-heading"><h2>Pengumuman desa</h2></div>
+      ${terbaru.length ? '<div class="content-grid">'+terbaru.map(announcementCard).join('')+'</div>'
+        : '<p class="empty panel">Belum ada pengumuman dari desa.</p>'}</section>`;
+    bindAnnouncementActions(box);
+    return;
+  }
   box.innerHTML = `<section class="hero compact"><p class="eyebrow">${isAdmin()?'Web petugas':'Portal warga'} · ${escape(profile.name)}</p>
     <h1>${greeting()}, ${escape(user.name)}</h1>
     <p>${isAdmin() ? 'Verifikasi pengajuan warga, kelola data dan pengumuman desa.' : 'Pilih surat yang ingin Anda ajukan, pantau hasilnya, dan ikuti informasi terbaru desa.'}</p>
