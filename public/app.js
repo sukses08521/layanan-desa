@@ -394,7 +394,7 @@ async function showPage(next) {
 
 const statsMarkup = '<section class="stats" id="stats" aria-label="Ringkasan pengajuan"></section>';
 function announcementCard(item) {
-  return `<article class="content-card">${item.image ? '<img src="'+item.image+'" alt="">' : ''}
+  return `<article class="content-card">${item.image ? '<button type="button" class="content-image" data-zoom-image aria-label="Perbesar gambar pengumuman"><img src="'+item.image+'" alt=""></button>' : ''}
     <div class="content-body"><span class="badge">${escape(item.category)}</span>${item.pinned ? ' <span class="badge pin">Disematkan</span>' : ''}
     <h3>${escape(item.title)}</h3><p>${escape(item.body)}</p>
     <small>${formatDateTime(item.created)} · ${relative(item.created)}</small>
@@ -768,7 +768,7 @@ async function pageKearifan(box) {
     <p class="sub">Budaya, tradisi, dan potensi ${escape(profile.name)}.</p></div>
     ${isAdmin() ? '<button id="newCulture">+ Tambah konten</button>' : ''}</div>
     ${cultureItems.length ? '<div class="content-grid">'+cultureItems.map(item => `<article class="content-card">
-      ${item.image ? '<img src="'+item.image+'" alt="">' : ''}
+      ${item.image ? '<button type="button" class="content-image" data-zoom-image aria-label="Perbesar gambar"><img src="'+item.image+'" alt=""></button>' : ''}
       <div class="content-body">${item.tag ? '<span class="badge">'+escape(item.tag)+'</span>' : ''}
       <h3>${escape(item.title)}</h3><p>${escape(item.body)}</p>
       ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-culture="'+item.id+'">Edit</button><button class="secondary danger" data-del-culture="'+item.id+'">Hapus</button></div>' : ''}
@@ -1042,6 +1042,12 @@ window.addEventListener('beforeinstallprompt', event => {
 document.addEventListener('click', () => closeNotifPanel());
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeNotifPanel(); });
 document.addEventListener('click', event => {
+  const zoom = event.target.closest('[data-zoom-image]');
+  if (zoom) {
+    const src = zoom.querySelector('img')?.src;
+    if (src) openDialog('Gambar', '<img class="zoom-image" src="'+src+'" alt="">');
+    return;
+  }
   if (event.target.closest('#headerSettings')) {
     event.preventDefault();
     closeNotifPanel();
