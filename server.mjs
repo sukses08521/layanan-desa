@@ -30,15 +30,20 @@ const seed = () => ({residents:[citizen], accounts:[account(citizen.nik,citizen.
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey = process.env.SUPABASE_SERVICE_KEY;
 const remote = Boolean(supabaseUrl && supabaseKey);
+// Kunci Supabase format baru (sb_secret_...) bukan JWT: cukup header apikey.
+// Kunci legacy service_role (JWT eyJ...) memakai apikey + Authorization.
+const supabaseHeaders = supabaseKey && supabaseKey.startsWith('eyJ')
+  ? {apikey:supabaseKey, Authorization:'Bearer '+supabaseKey}
+  : {apikey:supabaseKey};
 async function remoteLoad() {
-  const response = await fetch(supabaseUrl+'/rest/v1/app_state?id=eq.1&select=data',{headers:{apikey:supabaseKey,Authorization:'Bearer '+supabaseKey}});
-  if (!response.ok) throw new Error('Supabase load gagal: '+response.status);
+  const response = await fetch(supabaseUrl+'/rest/v1/app_state?id=eq.1&select=data',{headers:supabaseHeaders});
+  if (!response.ok) throw new Error('Supabase load gagal: '+response.status+' '+(await response.text()).slice(0,300));
   const rows = await response.json();
   return rows[0]?.data;
 }
 async function remoteSave() {
   try {
-    const response = await fetch(supabaseUrl+'/rest/v1/app_state',{method:'POST',headers:{apikey:supabaseKey,Authorization:'Bearer '+supabaseKey,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data})});
+    const response = await fetch(supabaseUrl+'/rest/v1/app_state',{method:'POST',headers:{...supabaseHeaders,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data})});
     if (!response.ok) console.error('Supabase save gagal:',response.status,await response.text());
   } catch (error) { console.error('Supabase save gagal:',error.message); }
 }
