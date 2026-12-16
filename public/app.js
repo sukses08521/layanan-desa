@@ -99,7 +99,7 @@ function buildNotifications(input) {
   if (version && version.versionCode) {
     const installed = Number(input.installedVersionCode);
     const hasBridge = Number.isFinite(installed) && installed > 0;
-    if (!hasBridge || Number(version.versionCode) > installed) {
+    if (hasBridge && Number(version.versionCode) > installed) {
       items.push({id:'app-update:'+version.versionCode, kind:'pembaruan', icon:'pengaturan',
         title:'Pembaruan aplikasi tersedia v'+(version.versionName || version.versionCode),
         body:version.notes || 'Ketuk untuk mengunduh versi aplikasi terbaru.',
@@ -123,7 +123,8 @@ function recomputeNotifications() {
   if (!user) { notifications = []; return; }
   notifications = buildNotifications({admin:isAdmin(), services, announcements,
     culture:cultureItems, requests:allItems, appVersion:appVersionInfo,
-    installedVersionCode:installedVersionCode()});
+    installedVersionCode:installedVersionCode()})
+    .filter(item => !(['status','pengajuan','pembaruan'].includes(item.kind) && notifReadIds.has(item.id)));
   renderNotifBadge();
   if (document.querySelector('#notifPanel')?.classList.contains('open')) renderNotifPanel();
 }
@@ -518,8 +519,11 @@ function bindQueueToolbar(box) {
   };
 }
 function pageStatus(box) {
+  for (const item of notifications) if (item.kind === 'status') notifReadIds.add(item.id);
+  saveNotifRead(); recomputeNotifications();
   box.innerHTML = `<h1 class="page-title">Status Pengajuan</h1>${statsMarkup}
-    <section class="history" style="margin-top:0"><div class="section-heading"><h2>Pengajuan saya</h2><span class="count" id="count"></span></div>
+    <section class="history" style="margin-top:0"><div class="section-heading"><h2>Riwayat pengajuan</h2><span class="count" id="count"></span></div>
+    <p class="sub">Cek riwayat semua pengajuan Anda, dari yang terbaru. Ketuk Lihat untuk rincian dan linimasa statusnya.</p>
     ${queueToolbar()}<div id="requests" class="panel queue"></div></section>`;
   bindQueueToolbar(box);
   renderRows();
@@ -914,7 +918,7 @@ function renderRows() {
   const count = document.querySelector('#count');
   if (count) count.textContent = items.length+' dari '+allItems.length+' pengajuan';
   const emptyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg>';
-  const rows = items.length ? items.map(item => `<div class="row"><div class="who"><span class="avatar" aria-hidden="true">${escape(initials(item.resident.name))}</span><div><strong>${escape(serviceFor(item.service).name)}</strong><small>${isAdmin() ? escape(item.resident.name)+' · '+escape(item.source)+' · ' : ''}${escape(item.purpose)} · ${relative(item.created)}</small></div></div>
+  const rows = items.length ? items.map(item => `<div class="row"><div class="who"><span class="avatar" aria-hidden="true">${escape(initials(item.resident.name))}</span><div><strong>${escape(serviceFor(item.service).name)}</strong><small>${isAdmin() ? escape(item.resident.name)+' · '+escape(item.source)+' · ' : ''}${escape(item.purpose)} · ${formatDateTime(item.created)}</small></div></div>
   <span class="status ${item.status}">${titles[item.status]}</span><button class="secondary" data-id="${item.id}">Lihat</button></div>`).join('')
   : '<p class="empty">'+emptyIcon+(allItems.length ? 'Tidak ada pengajuan yang cocok dengan saringan ini.' : 'Belum ada pengajuan. Pengajuan pertama akan muncul di sini.')+'</p>';
   if (box.dataset.rows !== rows) {
