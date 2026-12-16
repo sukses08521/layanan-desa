@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
-import { randomUUID, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { networkInterfaces } from 'node:os';
 
@@ -35,20 +35,16 @@ async function remoteLoad() {
   const rows = await response.json();
   return rows[0]?.data;
 }
-let saveTimer;
-function remoteSave() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(async () => {
-    try {
-      const response = await fetch(supabaseUrl+'/rest/v1/app_state',{method:'POST',headers:{apikey:supabaseKey,Authorization:'Bearer '+supabaseKey,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data})});
-      if (!response.ok) console.error('Supabase save gagal:',response.status,await response.text());
-    } catch (error) { console.error('Supabase save gagal:',error.message); }
-  },300);
+async function remoteSave() {
+  try {
+    const response = await fetch(supabaseUrl+'/rest/v1/app_state',{method:'POST',headers:{apikey:supabaseKey,Authorization:'Bearer '+supabaseKey,'Content-Type':'application/json',Prefer:'resolution=merge-duplicates'},body:JSON.stringify({id:1,data})});
+    if (!response.ok) console.error('Supabase save gagal:',response.status,await response.text());
+  } catch (error) { console.error('Supabase save gagal:',error.message); }
 }
 let data;
 if (remote) {
   data = await remoteLoad();
-  if (!data) { data = seed(); remoteSave(); }
+  if (!data) { data = seed(); await remoteSave(); }
   console.log('Penyimpanan: Supabase (permanen)');
 } else {
   try { data = JSON.parse(readFileSync(database,'utf8')); }
@@ -59,7 +55,24 @@ if (remote) {
   }
   console.log('Penyimpanan: file lokal data/demo.json');
 }
-const sessions = new Map();
+const sessionSecret = process.env.SESSION_SECRET || supabaseKey || 'layanan-desa-demo-secret';
+function signSession(nik) {
+  const payload = Buffer.from(JSON.stringify({nik,exp:Date.now()+8*3600000})).toString('base64url');
+  const signature = createHmac('sha256',sessionSecret).update(payload).digest('base64url');
+  return payload+'.'+signature;
+}
+function readSession(token) {
+  if (!token) return undefined;
+  const [payload,signature] = token.split('.');
+  if (!payload || !signature) return undefined;
+  const expected = createHmac('sha256',sessionSecret).update(payload).digest('base64url');
+  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature),Buffer.from(expected))) return undefined;
+  try {
+    const {nik,exp} = JSON.parse(Buffer.from(payload,'base64url').toString());
+    if (exp < Date.now()) return undefined;
+    return data.accounts.find(item => item.nik === nik);
+  } catch { return undefined; }
+}
 const loginAttempts = new Map(); // kunci IP+NIK -> {count, until}
 const files = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css'], '/manifest.json':['manifest.json','application/manifest+json'], '/sw.js':['sw.js','text/javascript'], '/icon.png':['icon.png','image/png'], '/icon-192.png':['icon-192.png','image/png'], '/icon-512.png':['icon-512.png','image/png']};
 function json(res,status,body,headers={}) {
@@ -85,10 +98,10 @@ function field(value,max=160) {
 function publicAccount(user) {
   return {nik:user.nik,name:user.name,role:user.role};
 }
-function commit(next) { data = next; if (remote) remoteSave(); else save(next); }
+async function commit(next) { data = next; if (remote) await remoteSave(); else save(next); }
 function requireAdmin(user) { if (user.role !== 'admin') problem(403,'Akses khusus petugas.'); }
 
-const server = http.createServer(async (req,res) => {
+async function handler(req,res) {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
   res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'");
@@ -101,10 +114,8 @@ const server = http.createServer(async (req,res) => {
       return res.end(readFileSync(new URL('./public/'+file,import.meta.url)));
     }
     if (method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) problem(403,'Asal permintaan tidak diizinkan.');
-    const token = req.headers.cookie?.match(/(?:^|; )sid=([a-f0-9]+)/)?.[1];
-    const session = sessions.get(token);
-    if (session && session.expires < Date.now()) sessions.delete(token);
-    const user = sessions.get(token)?.user;
+    const token = req.headers.cookie?.match(/(?:^|; )sid=([A-Za-z0-9_.-]+)/)?.[1];
+    const user = readSession(token);
     const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (req.socket.encrypted ? '; Secure' : '');
     if (method === 'GET' && path === '/api/health') return json(res,200,{ok:true});
     if (method === 'POST' && path === '/api/login') {
@@ -120,16 +131,11 @@ const server = http.createServer(async (req,res) => {
         problem(401,'NIK atau kata sandi salah.');
       }
       loginAttempts.delete(attemptKey);
-      for (const [key,value] of sessions) if (value.expires < Date.now()) sessions.delete(key);
-      sessions.delete(token);
-      const id = randomBytes(32).toString('hex');
-      sessions.set(id,{user,expires:Date.now()+8*3600000});
-      return json(res,200,publicAccount(user),{'Set-Cookie':'sid='+id+'; '+cookie+'; Max-Age=28800'});
+      return json(res,200,publicAccount(user),{'Set-Cookie':'sid='+signSession(user.nik)+'; '+cookie+'; Max-Age=28800'});
     }
     if (!user) problem(401,'Silakan masuk.');
     if (method === 'GET' && path === '/api/session') return json(res,200,{user:publicAccount(user),services});
     if (method === 'POST' && path === '/api/logout') {
-      sessions.delete(token);
       return json(res,200,{}, {'Set-Cookie':'sid=; '+cookie+'; Max-Age=0'});
     }
     if (method === 'GET' && path === '/api/requests') {
@@ -144,7 +150,7 @@ const server = http.createServer(async (req,res) => {
       const password = field(body.password,128);
       if (!/^\d{16}$/.test(nik) || !name || !address || password.length < 8) problem(400,'Isi NIK 16 digit, nama, alamat, dan kata sandi minimal 8 karakter.');
       if (data.residents.some(item => item.nik === nik)) problem(409,'NIK sudah terdaftar.');
-      commit({...data,residents:[...data.residents,{nik,name,address}],accounts:[...data.accounts,account(nik,name,'warga',password)]});
+      await commit({...data,residents:[...data.residents,{nik,name,address}],accounts:[...data.accounts,account(nik,name,'warga',password)]});
       return json(res,201,{nik,name,address});
     }
     if (method === 'POST' && path === '/api/lookup') {
@@ -167,7 +173,7 @@ const server = http.createServer(async (req,res) => {
       const previous = data.requests.find(item => item.key === key && item.submittedBy === user.nik);
       if (previous) return json(res,200,previous);
       const item = {id:randomUUID(),key,submittedBy:user.nik, resident, service:service.id, purpose,business:service.id === 'usaha' ? business : '',note:field(body.note,500),source:user.role === 'admin' ? 'Loket' : 'Android / Web',status:'pending',created:new Date().toISOString()};
-      commit({...data,requests:[item,...data.requests]});
+      await commit({...data,requests:[item,...data.requests]});
       return json(res,201,item);
     }
     const match = path.match(/^\/api\/requests\/([a-f0-9-]+)\/review$/);
@@ -183,7 +189,7 @@ const server = http.createServer(async (req,res) => {
       const year = new Intl.DateTimeFormat('id-ID',{year:'numeric',timeZone:'Asia/Jakarta'}).format(new Date(reviewed));
       const count = data.requests.filter(entry => entry.number?.endsWith('/'+year)).length+1;
       const updated = {...item,status:body.status,reason:body.status === 'rejected' ? reason : '',reviewed,number:body.status === 'approved' ? String(count).padStart(3,'0')+'/DEMO/'+year : null};
-      commit({...data,requests:data.requests.map(entry => entry.id === item.id ? updated : entry)});
+      await commit({...data,requests:data.requests.map(entry => entry.id === item.id ? updated : entry)});
       return json(res,200,updated);
     }
     problem(404,'Halaman tidak ditemukan.');
@@ -192,10 +198,12 @@ const server = http.createServer(async (req,res) => {
     if (!res.headersSent) json(res,error.status || 500,{error:error.status ? error.message : 'Terjadi kesalahan pada server.'});
     else res.end();
   }
-});
+}
+export default handler;
+const isMain = process.argv[1] && import.meta.url === new URL('file://'+process.argv[1]).href;
 const port = Number(process.env.PORT || process.env.DESA_PORT || 8787);
 const host = process.env.DESA_HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
-server.listen(port,host,() => {
+if (isMain) http.createServer(handler).listen(port,host,() => {
   console.log('Layanan Desa: http://localhost:'+port);
   if (host === '0.0.0.0') {
     for (const entries of Object.values(networkInterfaces())) {
