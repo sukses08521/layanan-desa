@@ -281,8 +281,8 @@ async function handler(req,res) {
        ini dengan versinya, lalu mengunduh apkUrl bila lebih baru.
        Naikkan versionCode/versionName setiap APK baru ditaruh di public/. */
     if (method === 'GET' && path === '/api/app-version') {
-      return json(res,200,{versionCode:4, versionName:'1.3', apkUrl:'/layanan-desa-warga.apk',
-        notes:'Tampilan dua panel, Berita Desa, tab Pengajuan dan Status, pengumuman dan kearifan lokal desa.'});
+      return json(res,200,{versionCode:5, versionName:'1.4', apkUrl:'/layanan-desa-warga.apk',
+        notes:'Perbaikan update aplikasi agar installer terbuka setelah unduhan selesai.'});
     }
     if ((method === 'GET' || method === 'HEAD') && path === '/layanan-desa-warga.apk') {
       const apk = new URL('./public/layanan-desa-warga.apk', import.meta.url);
