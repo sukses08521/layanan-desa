@@ -122,11 +122,12 @@ async function handler(req,res) {
     if (method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) problem(403,'Asal permintaan tidak diizinkan.');
     const token = req.headers.cookie?.match(/(?:^|; )sid=([A-Za-z0-9_.-]+)/)?.[1];
     const user = readSession(token);
-    const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (req.socket.encrypted ? '; Secure' : '');
+    const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (req.socket?.encrypted ? '; Secure' : '');
     if (method === 'GET' && path === '/api/health') return json(res,200,{ok:true});
     if (method === 'POST' && path === '/api/login') {
       const body = await readBody(req);
-      const attemptKey = req.socket.remoteAddress+'|'+field(body.nik);
+      const clientIp = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+      const attemptKey = clientIp+'|'+field(body.nik);
       const attempt = loginAttempts.get(attemptKey);
       if (attempt && attempt.until > Date.now() && attempt.count >= 10) problem(429,'Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit.');
       const user = data.accounts.find(item => item.nik === field(body.nik));
