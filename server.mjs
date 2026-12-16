@@ -190,6 +190,9 @@ function readSession(token) {
 }
 const loginAttempts = new Map(); // kunci IP+NIK -> {count, until}
 const files = {'/':['index.html','text/html'], '/app.js':['app.js','text/javascript'], '/style.css':['style.css','text/css'], '/manifest.json':['manifest.json','application/manifest+json'], '/sw.js':['sw.js','text/javascript'], '/icon.png':['icon.png','image/png'], '/icon-192.png':['icon-192.png','image/png'], '/icon-512.png':['icon-512.png','image/png']};
+/* Layar monitoring kantor: berkasnya tidak disajikan sebagai statis publik;
+   hanya petugas yang sudah login yang boleh membukanya. */
+const monitoringFiles = {'/monitoring':['monitoring.html','text/html'], '/monitoring.js':['monitoring.js','text/javascript'], '/monitoring.css':['monitoring.css','text/css']};
 function json(res,status,body,headers={}) {
   res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers});
   res.end(JSON.stringify(body));
@@ -397,6 +400,16 @@ async function handler(req,res) {
     const token = req.headers.cookie?.match(/(?:^|; )sid=([A-Za-z0-9_.-]+)/)?.[1];
     const user = readSession(token);
     const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (req.socket?.encrypted ? '; Secure' : '');
+    if (method === 'GET' && Object.hasOwn(monitoringFiles,path)) {
+      if (!user) {
+        res.writeHead(302,{Location:'/','Cache-Control':'no-store'});
+        return res.end();
+      }
+      if (user.role !== 'admin') problem(403,'Layar monitoring khusus petugas.');
+      const [file,type] = monitoringFiles[path];
+      res.writeHead(200,{'Content-Type':type+'; charset=utf-8','Cache-Control':'no-store'});
+      return res.end(readFileSync(new URL('./monitoring/'+file,import.meta.url)));
+    }
     if (method === 'GET' && path === '/api/health') return json(res,200,{ok:true});
     /* Pembaruan aplikasi Android warga: aplikasi membandingkan versionCode
        ini dengan versinya, lalu mengunduh apkUrl bila lebih baru.

@@ -1,3 +1,25 @@
 {
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index.mjs" }]
+  "rewrites": [
+    {
+      "source": "/monitoring",
+      "destination": "/api/index.mjs"
+    },
+    {
+      "source": "/monitoring.js",
+      "destination": "/api/index.mjs"
+    },
+    {
+      "source": "/monitoring.css",
+      "destination": "/api/index.mjs"
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index.mjs"
+    }
+  ],
+  "functions": {
+    "api/index.mjs": {
+      "includeFiles": "monitoring/**"
+    }
+  }
 }

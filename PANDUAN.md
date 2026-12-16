@@ -144,14 +144,39 @@ ke tiap pengajuan surat.
   perkiraan jam, status) dan mengubah status: **Panggil**, **Selesai**,
   **Kembalikan** (ke menunggu), atau **Batal**. Status antrian:
   menunggu, dipanggil, selesai, batal.
-- Untuk rencana layar monitoring + audio pemanggil di kantor, status
-  terkini tersedia rapi di
+- Status terkini tersedia rapi di
   `GET /api/bantuan/queue-status?typeId=<id jenis bantuan>`
   (perlu login petugas/penerima): berisi jenis + tanggal, nomor yang
   sedang dipanggil (`nowServing`), nomor menunggu berikutnya
   (`nextWaiting`), hitungan per status + sisa kuota (`counts`), dan
-  daftar antrian periode berjalan (`queues`). Layar monitoring/audio
-  belum dibuat; endpoint ini fondasinya.
+  daftar antrian periode berjalan (`queues`).
+
+## Layar monitoring + audio pemanggil di kantor
+
+- Buka sebagai **petugas yang sudah login**: dari menu **Bantuan** klik
+  **Layar Monitoring** (tombol di atas halaman, atau tombol pada tiap
+  jenis bantuan), atau buka langsung alamat `/monitoring` di browser
+  TV/monitor kantor. Tanpa login halaman ini mengarahkan ke halaman
+  masuk; akun warga ditolak. Data antrian tidak dibuka ke publik.
+- Tampilan layar penuh: nama desa, jam berjalan, nomor yang sedang
+  dipanggil besar beserta namanya, nomor berikutnya, hitungan
+  menunggu/selesai/terdaftar, dan **running text** di bawah berisi
+  nomor antrian + nama yang sedang dipanggil, berikutnya, dan yang
+  menunggu. Bila ada lebih dari satu jenis bantuan, pilih jenisnya di
+  kotak pilihan di atas; halaman memperbarui data tiap 3 detik.
+- Klik **Aktifkan suara** sekali setelah halaman dibuka (browser
+  mewajibkan interaksi sebelum suara boleh bunyi), lalu klik **Layar
+  penuh** bila perlu. Setiap petugas menekan **Panggil** pada antrian
+  berikutnya, layar otomatis menyebut dua kali dengan jeda:
+  “Nomor Antrian <nomor> atas nama <nama> silahkan menuju ke Petugas
+  Pelayanan”. Tombol **Panggil ulang** mengulang panggilan nomor yang
+  sedang tampil; volume dan kecepatan suara bisa diatur dengan geseran
+  di atas. Suara memakai bahasa Indonesia dari browser/perangkat bila
+  tersedia, jadi hasil bunyinya mengikuti suara bawaan TV/komputer.
+- Alur di kantor: satu perangkat/TV membuka layar monitoring dan
+  mengaktifkan suara, petugas lain (atau perangkat yang sama di tab
+  lain) mengelola antrian dari menu **Bantuan** dengan tombol
+  **Panggil / Selesai / Kembalikan / Batal**.
 - Notifikasi lonceng: warga penerima mendapat info bantuan dan status
   antriannya (termasuk saat nomornya dipanggil); petugas mendapat
   notifikasi pendaftaran antrian baru yang menunggu.
