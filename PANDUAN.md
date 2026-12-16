@@ -114,3 +114,44 @@ ke tiap pengajuan surat.
   (freeze) di bawah layar saat konten digulir.
 - Cetak surat bersih tanpa header/footer aplikasi maupun browser; kop
   surat bertingkat tetap tercetak.
+
+## Bantuan dan antrian online
+
+- Menu **Bantuan** ada di navigasi petugas dan warga yang terdaftar
+  sebagai penerima bantuan. Warga bukan penerima tidak melihat menu ini
+  (di HP maupun web) dan server menolak akses datanya.
+- Tab jenis bantuan: **Semua Bantuan | PKH | jenis lain | + Bantuan**.
+  PKH adalah jenis awal bawaan. Petugas menambah jenis baru lewat
+  **+ Bantuan**, dan mengedit tiap jenis lewat **Edit info & antrian**:
+  nama, tanggal pengambilan, persyaratan, mekanisme, serta pengaturan
+  antrian (jam mulai layanan, durasi per orang dalam menit, kuota).
+- Petugas menambah penerima lewat **+ Penerima** (memilih dari Data
+  Warga) dan menghapusnya dari tabel penerima (foto, nama, NIK, dusun,
+  RT, RW). Ada pencarian penerima/nomor antrian. Menghapus penerima
+  membatalkan antrian aktifnya.
+- Warga penerima membuka menu/tab **Bantuan** di HP, membaca tanggal
+  pengambilan, persyaratan, dan mekanisme, lalu mengetuk **Daftar
+  antrian online**. Muncul kartu nomor antrian besar berisi jenis
+  bantuan, tanggal, perkiraan jam (jam mulai + (nomor − 1) × durasi),
+  dan nama warga. Satu antrian aktif per warga per jenis per tanggal
+  pengambilan; mendaftar ulang menampilkan kartu yang sama.
+- Warga bisa membatalkan antriannya. Nomor yang batal tidak dipakai
+  ulang dan nomor/perkiraan jam warga lain tidak bergeser; mendaftar
+  lagi setelah batal mendapat nomor baru paling belakang. Warga yang
+  sudah selesai mengambil pada periode itu tidak bisa mendaftar lagi.
+  Bila kuota periode itu penuh, pendaftaran ditolak.
+- Petugas melihat daftar antrian per jenis bantuan (nomor, nama,
+  perkiraan jam, status) dan mengubah status: **Panggil**, **Selesai**,
+  **Kembalikan** (ke menunggu), atau **Batal**. Status antrian:
+  menunggu, dipanggil, selesai, batal.
+- Untuk rencana layar monitoring + audio pemanggil di kantor, status
+  terkini tersedia rapi di
+  `GET /api/bantuan/queue-status?typeId=<id jenis bantuan>`
+  (perlu login petugas/penerima): berisi jenis + tanggal, nomor yang
+  sedang dipanggil (`nowServing`), nomor menunggu berikutnya
+  (`nextWaiting`), hitungan per status + sisa kuota (`counts`), dan
+  daftar antrian periode berjalan (`queues`). Layar monitoring/audio
+  belum dibuat; endpoint ini fondasinya.
+- Notifikasi lonceng: warga penerima mendapat info bantuan dan status
+  antriannya (termasuk saat nomornya dipanggil); petugas mendapat
+  notifikasi pendaftaran antrian baru yang menunggu.
