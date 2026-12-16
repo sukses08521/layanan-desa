@@ -6,7 +6,8 @@ import { networkInterfaces } from 'node:os';
 
 const directory = new URL('./data/', import.meta.url);
 const database = new URL('demo.json', directory);
-mkdirSync(directory, {recursive:true});
+const remoteConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY);
+if (!remoteConfigured) mkdirSync(directory, {recursive:true});
 const citizen = {nik:'0000000000000001', name:'Rina Pratama', address:'Dusun Melati, RT 002/RW 001'};
 const services = [
   {id:'domisili', name:'Surat Keterangan Domisili', icon:'⌂', description:'Keterangan tempat tinggal warga', purposes:['Administrasi pekerjaan','Pendaftaran sekolah','Administrasi lainnya']},
