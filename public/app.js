@@ -7,6 +7,8 @@ const dateFormat = new Intl.DateTimeFormat('id-ID',{dateStyle:'long',timeZone:'A
 let user, services, profile, settings, dusunList=[], ownResident, announcementCategories=[];
 let timer, known, allItems=[], filter='all', query='', page='dashboard';
 let announcements=[], cultureItems=[], residentsData=[];
+let bantuanAccess=false, bantuanData=null;
+const bantuanView = {type:'all', q:''};
 let notifications=[], appVersionInfo=null, notifReadIds=new Set();
 const wargaView = {dusun:'all', rt:'', rw:'', q:'', sortKey:'name', sortDir:1};
 const icons={
@@ -20,6 +22,7 @@ const navIcons={
  pengumuman:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-7v16L3 13v-2zM11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
  warga:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.3c2 .6 3.3 2.2 3.7 4.7"/></svg>',
  kearifan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-3-7-7V5c4 0 7 3 7 7 0-4 3-7 7-7v9c0 4-3 7-7 7zM12 21v-9"/></svg>',
+ bantuan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7.5-4.6-9.7-9A5.4 5.4 0 0 1 12 6.2 5.4 5.4 0 0 1 21.7 12C19.5 16.4 12 21 12 21z"/></svg>',
  pengaturan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>'};
 const initials=name=>String(name||'?').split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 const relative=value=>{const mins=Math.round((Date.now()-new Date(value))/60000);if(mins<1)return'baru saja';if(mins<60)return mins+' menit lalu';const h=Math.round(mins/60);if(h<24)return h+' jam lalu';const d=Math.round(h/24);return d<30?d+' hari lalu':formatDate(value)};
@@ -60,6 +63,7 @@ function sortResidents(list, key, dir) {
 function wargaTabForPage(current) {
   if (current === 'pengajuan') return 'pengajuan';
   if (current === 'status' || current === 'layanan') return 'status';
+  if (current === 'bantuan') return 'bantuan';
   return 'berita';
 }
 
@@ -95,6 +99,36 @@ function buildNotifications(input) {
         date:item.reviewed || item.created, page:'status', requestId:item.id});
     }
   }
+  const bantuan = input.bantuan;
+  if (bantuan) {
+    const typeName = id => (bantuan.types || []).find(item => item.id === id)?.name || 'Bantuan';
+    if (!input.admin) {
+      for (const type of bantuan.types || []) {
+        items.push({id:'bantuan-info:'+type.id+':'+(type.updated || ''), kind:'bantuan', icon:'bantuan',
+          title:'Info bantuan '+type.name,
+          body:type.pickupDate ? 'Tanggal pengambilan '+type.pickupDate : 'Ketuk untuk info pengambilan',
+          date:type.updated || type.created, page:'bantuan'});
+      }
+      for (const item of bantuan.queues || []) {
+        if (item.status === 'batal') continue;
+        const label = {menunggu:'Nomor antrian Anda '+item.number,
+          dipanggil:'Nomor antrian Anda '+item.number+' dipanggil',
+          selesai:'Pengambilan bantuan selesai'}[item.status];
+        if (!label) continue;
+        items.push({id:'antrian:'+item.id+':'+item.status, kind:'antrian', icon:'bantuan',
+          title:label, body:typeName(item.typeId)+' · '+item.date+' · perkiraan '+item.estimatedTime+' WIB',
+          date:item.updated || item.created, page:'bantuan'});
+      }
+    } else {
+      for (const item of bantuan.queues || []) {
+        if (item.status !== 'menunggu') continue;
+        items.push({id:'antrian-baru:'+item.id, kind:'antrian', icon:'bantuan',
+          title:'Pendaftaran antrian bantuan baru',
+          body:(item.resident?.name || item.nik)+' · '+typeName(item.typeId)+' · nomor '+item.number,
+          date:item.created, page:'bantuan'});
+      }
+    }
+  }
   const version = input.appVersion;
   if (version && version.versionCode) {
     const installed = Number(input.installedVersionCode);
@@ -123,18 +157,20 @@ function recomputeNotifications() {
   if (!user) { notifications = []; return; }
   notifications = buildNotifications({admin:isAdmin(), services, announcements,
     culture:cultureItems, requests:allItems, appVersion:appVersionInfo,
-    installedVersionCode:installedVersionCode()})
-    .filter(item => !(['status','pengajuan','pembaruan'].includes(item.kind) && notifReadIds.has(item.id)));
+    bantuan:bantuanData, installedVersionCode:installedVersionCode()})
+    .filter(item => !(['status','pengajuan','pembaruan','antrian'].includes(item.kind) && notifReadIds.has(item.id)));
   renderNotifBadge();
   if (document.querySelector('#notifPanel')?.classList.contains('open')) renderNotifPanel();
 }
 async function loadNotificationSources() {
-  const [ann, culture, version] = await Promise.allSettled([
+  const [ann, culture, version, bantuan] = await Promise.allSettled([
     api('announcements'), api('culture'),
-    fetch('/api/app-version').then(r => r.ok ? r.json() : null)
+    fetch('/api/app-version').then(r => r.ok ? r.json() : null),
+    bantuanAccess ? api('bantuan') : Promise.resolve(null)
   ]);
   if (ann.status === 'fulfilled') announcements = ann.value;
   if (culture.status === 'fulfilled') cultureItems = culture.value;
+  if (bantuan.status === 'fulfilled' && bantuan.value) bantuanData = bantuan.value;
   if (version.status === 'fulfilled' && version.value) {
     appVersionInfo = {...version.value, date:appVersionInfo?.date || new Date().toISOString()};
   }
@@ -256,6 +292,7 @@ function login() {
   document.querySelectorAll('body > .bottom-tabs').forEach(el => el.remove());
   clearInterval(timer);
   user = undefined;
+  bantuanAccess = false; bantuanData = null;
   notifications = []; appVersionInfo = null; notifReadIds = new Set();
   identity.textContent = '';
   alerts.replaceChildren();
@@ -278,6 +315,8 @@ async function startApp() {
   dusunList = session.dusun || [];
   ownResident = session.resident;
   announcementCategories = session.announcementCategories || ['Pengumuman'];
+  bantuanAccess = session.bantuanAccess === true;
+  bantuanData = null;
   known = null;
   page = 'dashboard';
   loadNotifRead();
@@ -315,6 +354,7 @@ function navItems() {
   const items = [
     ['dashboard','Dashboard'],['layanan','Layanan Surat'],['profil','Profil Desa'],
     ['pengumuman','Pengumuman']];
+  if (isAdmin() || bantuanAccess) items.push(['bantuan','Bantuan']);
   if (isAdmin()) items.push(['warga','Data Warga Desa']);
   items.push(['kearifan','Kearifan Lokal Desa'],['pengaturan','Pengaturan']);
   return items;
@@ -331,9 +371,10 @@ function renderShell() {
     </aside>
     <section class="page" id="page" tabindex="-1"></section>
   </div>
-  ${isAdmin() ? '' : `<nav class="bottom-tabs" aria-label="Navigasi warga">
+  ${isAdmin() ? '' : `<nav class="bottom-tabs${bantuanAccess ? ' has-bantuan' : ''}" aria-label="Navigasi warga">
     <button class="bottom-tab" data-tab="berita">${navIcons.pengumuman}<span>Berita Desa</span></button>
     <button class="bottom-tab main" data-tab="pengajuan"><span class="tab-plus" aria-hidden="true">+</span><span>Pengajuan</span></button>
+    ${bantuanAccess ? '<button class="bottom-tab" data-tab="bantuan">'+navIcons.bantuan+'<span>Bantuan</span></button>' : ''}
     <button class="bottom-tab" data-tab="status">${navIcons.layanan}<span>Status Pengajuan</span></button>
   </nav>`}`;
   for (const button of app.querySelectorAll('[data-page]')) {
@@ -350,7 +391,7 @@ function renderShell() {
   }
   for (const button of app.querySelectorAll('[data-tab]')) {
     button.onclick = () => {
-      const target = {berita:'dashboard', pengajuan:'pengajuan', status:'status'}[button.dataset.tab];
+      const target = {berita:'dashboard', pengajuan:'pengajuan', bantuan:'bantuan', status:'status'}[button.dataset.tab];
       showPage(target).catch(error => notify(error.message));
     };
   }
@@ -386,6 +427,7 @@ async function showPage(next) {
   else if (page === 'layanan') pageLayanan(box);
   else if (page === 'profil') pageProfil(box);
   else if (page === 'pengumuman') await pagePengumuman(box);
+  else if (page === 'bantuan') await pageBantuan(box);
   else if (page === 'warga') await pageWarga(box);
   else if (page === 'kearifan') await pageKearifan(box);
   else if (page === 'pengaturan') pagePengaturan(box);
@@ -758,6 +800,225 @@ function residentForm(item) {
     dialog.close();
     notify(item ? 'Data warga diperbarui.' : 'Warga ditambahkan.');
     if (page === 'warga') await showPage('warga');
+  });
+}
+
+
+/* ===== Bantuan: jenis, penerima, info pengambilan, antrian online ===== */
+const queueStatusTitles = {menunggu:'Menunggu', dipanggil:'Dipanggil', selesai:'Selesai', batal:'Batal'};
+function formatPickupDate(value) {
+  if (!value) return 'Belum diatur petugas';
+  return new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})
+    .format(new Date(value+'T00:00:00Z'));
+}
+async function pageBantuan(box) {
+  bantuanData = await api('bantuan');
+  recomputeNotifications();
+  if (isAdmin()) {
+    const result = await api('residents');
+    residentsData = result.residents;
+    dusunList = result.dusun;
+  }
+  if (bantuanView.type !== 'all' && !bantuanData.types.some(item => item.id === bantuanView.type)) {
+    bantuanView.type = 'all';
+  }
+  box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Bantuan</h1>
+    <p class="sub">${isAdmin() ? 'Kelola jenis bantuan, daftar penerima, info pengambilan, dan antrian online.'
+      : 'Info bantuan Anda, tanggal pengambilan, dan nomor antrian online.'}</p></div></div>
+    <div class="tabs" role="tablist" aria-label="Jenis bantuan" id="bantuanTabs"></div>
+    <div class="toolbar"><label class="search"><input id="bantuanSearch" type="search"
+      placeholder="Cari penerima / nomor antrian…" aria-label="Cari penerima bantuan"></label></div>
+    <div id="bantuanBody"></div>`;
+  const search = box.querySelector('#bantuanSearch');
+  search.value = bantuanView.q;
+  search.oninput = () => { bantuanView.q = search.value; renderBantuanBody(); };
+  renderBantuanBody();
+}
+function renderBantuanBody() {
+  const tabs = document.querySelector('#bantuanTabs');
+  const body = document.querySelector('#bantuanBody');
+  if (!tabs || !body || !bantuanData) return;
+  tabs.innerHTML = [['all','Semua Bantuan'], ...bantuanData.types.map(item => [item.id,item.name])]
+    .map(([value,label]) => '<button class="tab" role="tab" data-bantuan-type="'+escape(value)+
+      '" aria-selected="'+(bantuanView.type===value)+'">'+escape(label)+'</button>').join('')
+    + (isAdmin() ? '<button class="tab add" id="addBantuanType">+ Bantuan</button>' : '');
+  for (const tab of tabs.querySelectorAll('[data-bantuan-type]')) {
+    tab.onclick = () => { bantuanView.type = tab.dataset.bantuanType; renderBantuanBody(); };
+  }
+  const addType = tabs.querySelector('#addBantuanType');
+  if (addType) addType.onclick = () => bantuanTypeForm();
+  const types = bantuanView.type === 'all'
+    ? bantuanData.types
+    : bantuanData.types.filter(item => item.id === bantuanView.type);
+  body.innerHTML = types.length
+    ? types.map(bantuanTypeSection).join('')
+    : '<p class="empty panel">Belum ada jenis bantuan.</p>';
+  bindBantuanActions(body);
+}
+function bantuanTypeSection(type) {
+  const q = bantuanView.q.trim().toLowerCase();
+  const summary = (bantuanData.summaries || []).find(item => item.type.id === type.id);
+  const recipients = bantuanData.recipients.filter(item => item.typeId === type.id &&
+    (!q || [item.resident.name,item.nik,item.resident.dusun].join(' ').toLowerCase().includes(q)));
+  const queues = (summary ? summary.queues : bantuanData.queues.filter(item => item.typeId === type.id))
+    .filter(item => !q || [item.resident?.name || '', item.nik, String(item.number)].join(' ').toLowerCase().includes(q));
+  const myQueue = !isAdmin() ? bantuanData.queues.find(item =>
+    item.typeId === type.id && item.date === type.pickupDate && item.status !== 'batal') : null;
+  const recipientRows = recipients.length ? recipients.map(item => `<tr>
+      <td>${item.resident.photo ? '<img class="resident-photo" src="'+item.resident.photo+'" alt="">'
+        : '<span class="avatar" aria-hidden="true">'+escape(initials(item.resident.name))+'</span>'}</td>
+      <td><strong>${escape(item.resident.name)}</strong></td>
+      <td class="mono">${escape(item.nik)}</td>
+      <td>${escape(item.resident.dusun || '—')}</td>
+      <td>${escape(item.resident.rt || '—')}</td><td>${escape(item.resident.rw || '—')}</td>
+      ${isAdmin() ? '<td><button class="secondary danger" data-del-recipient="'+item.id+'">Hapus</button></td>' : ''}
+    </tr>`).join('')
+    : '<tr><td colspan="7" class="empty">Belum ada penerima'+(q ? ' yang cocok dengan pencarian' : '')+'.</td></tr>';
+  const queueRows = queues.length ? queues.map(item => `<tr>
+      <td><strong class="queue-number">${item.number}</strong></td>
+      <td>${escape(item.resident?.name || item.nik)}<small class="muted"> · ${escape(item.nik)}</small></td>
+      <td>${escape(item.estimatedTime)} WIB</td>
+      <td><span class="status queue-${item.status}">${queueStatusTitles[item.status] || item.status}</span></td>
+      ${isAdmin() ? '<td><div class="actions">'
+        + (item.status === 'menunggu' ? '<button class="secondary" data-queue-status="dipanggil" data-queue-id="'+item.id+'">Panggil</button>' : '')
+        + (item.status === 'dipanggil' ? '<button class="secondary" data-queue-status="selesai" data-queue-id="'+item.id+'">Selesai</button>'
+            + '<button class="secondary" data-queue-status="menunggu" data-queue-id="'+item.id+'">Kembalikan</button>' : '')
+        + (item.status !== 'batal' && item.status !== 'selesai'
+            ? '<button class="secondary danger" data-queue-status="batal" data-queue-id="'+item.id+'">Batal</button>' : '')
+        + '</div></td>' : ''}
+    </tr>`).join('')
+    : '<tr><td colspan="5" class="empty">Belum ada antrian pada periode ini.</td></tr>';
+  return `<section class="panel bantuan-section">
+    <div class="section-heading"><h2>${escape(type.name)}</h2>
+      ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-type="'+type.id+'">Edit info & antrian</button>'
+        + '<button class="secondary" data-add-recipient="'+type.id+'">+ Penerima</button>'
+        + '<button class="secondary danger" data-del-type="'+type.id+'">Hapus bantuan</button></div>' : ''}
+    </div>
+    <dl class="bantuan-info">
+      <dt>Tanggal pengambilan</dt><dd>${escape(formatPickupDate(type.pickupDate))}</dd>
+      <dt>Persyaratan</dt><dd>${escape(type.requirements || '—')}</dd>
+      <dt>Mekanisme</dt><dd>${escape(type.mechanism || '—')}</dd>
+      <dt>Antrian online</dt><dd>Mulai ${escape(type.queue.startTime)} WIB · ±${type.queue.durationMinutes} menit/orang · kuota ${type.queue.quota}
+        ${summary ? ' · terdaftar '+summary.counts.total+' · sisa kuota '+summary.counts.remainingQuota : ''}</dd>
+      ${summary && summary.nowServing ? '<dt>Sedang dipanggil</dt><dd>Nomor '+summary.nowServing.number+'</dd>' : ''}
+    </dl>
+    ${!isAdmin() ? (myQueue ? `<div class="queue-card" aria-label="Kartu nomor antrian">
+        <small>Nomor antrian Anda</small><strong>${myQueue.number}</strong>
+        <span>${escape(type.name)} · ${escape(formatPickupDate(myQueue.date))}</span>
+        <span>Perkiraan jam <b>${escape(myQueue.estimatedTime)} WIB</b> · ${escape(user.name)}</span>
+        <span class="status queue-${myQueue.status}">${queueStatusTitles[myQueue.status]}</span>
+        ${myQueue.status === 'menunggu' || myQueue.status === 'dipanggil'
+          ? '<button type="button" class="secondary danger" data-cancel-queue="'+myQueue.id+'">Batalkan antrian</button>' : ''}
+      </div>`
+      : `<div class="actions"><button type="button" data-register-queue="${type.id}"
+          ${!type.pickupDate || (summary && summary.counts.remainingQuota <= 0) ? 'disabled' : ''}>
+          ${!type.pickupDate ? 'Tanggal pengambilan belum diatur'
+            : summary && summary.counts.remainingQuota <= 0 ? 'Kuota antrian penuh'
+            : 'Daftar antrian online'}</button></div>`) : ''}
+    ${isAdmin() ? `<h3>Daftar penerima ${escape(type.name)}</h3>
+    <div class="table-wrap"><table class="warga-table bantuan-table"><thead><tr>
+      <th>Foto</th><th>Nama</th><th>NIK</th><th>Dusun</th><th>RT</th><th>RW</th><th><span class="sr-only">Aksi</span></th>
+      </tr></thead><tbody>${recipientRows}</tbody></table></div>
+    <h3>Antrian ${escape(type.name)}${type.pickupDate ? ' · '+escape(formatPickupDate(type.pickupDate)) : ''}</h3>
+    <div class="table-wrap"><table class="warga-table bantuan-table"><thead><tr>
+      <th>Nomor</th><th>Warga</th><th>Perkiraan jam</th><th>Status</th><th>Aksi</th>
+      </tr></thead><tbody>${queueRows}</tbody></table></div>` : ''}
+  </section>`;
+}
+function bindBantuanActions(body) {
+  const reload = async message => { notify(message); await showPage('bantuan'); };
+  for (const button of body.querySelectorAll('[data-edit-type]')) {
+    button.onclick = () => bantuanTypeForm(bantuanData.types.find(item => item.id === button.dataset.editType));
+  }
+  for (const button of body.querySelectorAll('[data-del-type]')) {
+    button.onclick = async () => {
+      if (!confirm('Hapus jenis bantuan ini beserta penerima dan antriannya?')) return;
+      try { await api('bantuan/types/'+button.dataset.delType+'/delete',{}); bantuanView.type='all'; await reload('Jenis bantuan dihapus.'); }
+      catch (error) { notify(error.message); }
+    };
+  }
+  for (const button of body.querySelectorAll('[data-add-recipient]')) {
+    button.onclick = () => bantuanRecipientForm(bantuanData.types.find(item => item.id === button.dataset.addRecipient));
+  }
+  for (const button of body.querySelectorAll('[data-del-recipient]')) {
+    button.onclick = async () => {
+      if (!confirm('Hapus warga ini dari daftar penerima? Antrian aktifnya ikut dibatalkan.')) return;
+      try { await api('bantuan/recipients/'+button.dataset.delRecipient+'/delete',{}); await reload('Penerima dihapus.'); }
+      catch (error) { notify(error.message); }
+    };
+  }
+  for (const button of body.querySelectorAll('[data-register-queue]')) {
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        const item = await api('bantuan/queue',{typeId:button.dataset.registerQueue});
+        await reload('Anda terdaftar antrian nomor '+item.number+', perkiraan '+item.estimatedTime+' WIB.');
+      } catch (error) { notify(error.message); button.disabled = false; }
+    };
+  }
+  for (const button of body.querySelectorAll('[data-cancel-queue]')) {
+    button.onclick = async () => {
+      if (!confirm('Batalkan nomor antrian Anda? Nomor lain tidak berubah; daftar lagi mendapat nomor baru.')) return;
+      try { await api('bantuan/queue/'+button.dataset.cancelQueue+'/cancel',{}); await reload('Antrian dibatalkan.'); }
+      catch (error) { notify(error.message); }
+    };
+  }
+  for (const button of body.querySelectorAll('[data-queue-status]')) {
+    button.onclick = async () => {
+      try {
+        await api('bantuan/queue/'+button.dataset.queueId+'/status',{status:button.dataset.queueStatus});
+        await reload('Status antrian diperbarui.');
+      } catch (error) { notify(error.message); }
+    };
+  }
+}
+function bantuanTypeForm(item) {
+  openDialog(item ? 'Edit bantuan '+item.name : 'Jenis bantuan baru', `<form>
+    <label>Nama bantuan<input name="name" maxlength="80" required value="${item?escape(item.name):''}" placeholder="mis. PKH, BLT Dana Desa, Beras"></label>
+    <label>Tanggal pengambilan<input name="pickupDate" type="date" value="${item?escape(item.pickupDate):''}"></label>
+    <label>Persyaratan<textarea name="requirements" maxlength="3000" placeholder="mis. Bawa KTP, KK, dan kartu penerima">${item?escape(item.requirements):''}</textarea></label>
+    <label>Mekanisme<textarea name="mechanism" maxlength="3000" placeholder="mis. Datang sesuai nomor antrian, verifikasi di loket 1, lalu pengambilan di aula">${item?escape(item.mechanism):''}</textarea></label>
+    <fieldset class="number-service"><legend>Pengaturan antrian online</legend>
+      <div class="form-grid">
+      <label>Jam mulai layanan<input name="startTime" type="time" required value="${item?escape(item.queue.startTime):'08:00'}"></label>
+      <label>Durasi per orang (menit)<input name="durationMinutes" type="number" min="1" max="120" required value="${item?item.queue.durationMinutes:5}"></label>
+      <label>Kuota antrian<input name="quota" type="number" min="1" max="10000" required value="${item?item.queue.quota:100}"></label>
+      </div><small>Perkiraan jam warga = jam mulai + (nomor − 1) × durasi.</small></fieldset>
+    <p class="error" role="alert"></p><button>${item ? 'Simpan bantuan' : 'Tambah bantuan'}</button></form>`);
+  bindForm(dialog.querySelector('form'), async values => {
+    const payload = {name:values.name, pickupDate:values.pickupDate,
+      requirements:values.requirements, mechanism:values.mechanism,
+      queue:{startTime:values.startTime, durationMinutes:Number(values.durationMinutes), quota:Number(values.quota)}};
+    const saved = await api(item ? 'bantuan/types/'+item.id : 'bantuan/types', payload);
+    bantuanView.type = saved.id;
+    dialog.close();
+    notify(item ? 'Bantuan diperbarui.' : 'Jenis bantuan ditambahkan.');
+    await showPage('bantuan');
+  });
+}
+function bantuanRecipientForm(type) {
+  const existing = new Set(bantuanData.recipients.filter(item => item.typeId === type.id).map(item => item.nik));
+  const candidates = residentsData.filter(item => !existing.has(item.nik));
+  openDialog('Tambah penerima '+type.name, `<form>
+    <label>Cari warga<input name="q" type="search" placeholder="Ketik nama / NIK untuk menyaring"></label>
+    <label>Warga penerima<select name="nik" required size="8">
+      ${candidates.map(item => '<option value="'+item.nik+'">'+escape(item.name)+' · '+item.nik+
+        (item.dusun ? ' · '+escape(item.dusun) : '')+'</option>').join('')}
+    </select></label>
+    ${candidates.length ? '' : '<p class="sub">Semua warga di Data Warga sudah jadi penerima, atau Data Warga masih kosong.</p>'}
+    <p class="error" role="alert"></p><button ${candidates.length ? '' : 'disabled'}>Tambah penerima</button></form>`);
+  const form = dialog.querySelector('form');
+  form.elements.q.oninput = () => {
+    const q = form.elements.q.value.trim().toLowerCase();
+    for (const option of form.elements.nik.options) {
+      option.hidden = Boolean(q) && !option.textContent.toLowerCase().includes(q);
+    }
+  };
+  bindForm(form, async values => {
+    await api('bantuan/recipients',{typeId:type.id, nik:values.nik});
+    dialog.close();
+    notify('Penerima ditambahkan.');
+    await showPage('bantuan');
   });
 }
 
