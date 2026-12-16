@@ -1,0 +1,9 @@
+{
+  "name": "layanan-desa",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Portal pelayanan surat desa untuk warga dan petugas",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.mjs" }
+}

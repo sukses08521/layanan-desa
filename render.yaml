@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: layanan-desa
+    runtime: node
+    plan: free
+    buildCommand: echo "tanpa build"
+    startCommand: node server.mjs
+    healthCheckPath: /api/health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
