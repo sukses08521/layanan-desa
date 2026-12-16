@@ -280,12 +280,12 @@ async function startApp() {
   page = 'dashboard';
   loadNotifRead();
   identity.innerHTML = '<span class="avatar" aria-hidden="true">'+escape(initials(user.name))+'</span><span class="identity-text">'+escape(user.name)+'<small>'+(isAdmin()?'Petugas desa':'Warga')+'</small></span>'
-    + (isAdmin() ? '' : '<button class="icon-button header-settings" id="headerSettings" aria-label="Pengaturan" title="Pengaturan">'+navIcons.pengaturan+'</button>')
     + '<span class="notif-wrap"><button class="icon-button" id="notifBell" aria-label="Notifikasi" aria-expanded="false" aria-haspopup="true">'
     + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>'
     + '<span class="notif-badge" id="notifBadge" hidden></span></button>'
     + '<div class="notif-panel" id="notifPanel" role="dialog" aria-label="Daftar notifikasi"></div></span>'
-    + ' <button class="secondary" id="logout">Keluar</button>';
+    + ' <button class="secondary" id="logout">Keluar</button>'
+    + '<button class="icon-button header-settings" id="headerSettings" aria-label="Pengaturan" title="Pengaturan">'+navIcons.pengaturan+'</button>';
   document.querySelector('#logout').onclick = async () => {
     try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
   };
@@ -812,6 +812,9 @@ function pagePengaturan(box) {
         <label>Kata sandi baru<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><small>Minimal 8 karakter.</small></label>
         <label>Ulangi kata sandi baru<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
         <p class="error" role="alert"></p><button>Ganti kata sandi</button></form></section>
+    <section class="panel"><h2>Akun</h2>
+      <p class="sub">Keluar dari aplikasi di perangkat ini.</p>
+      <button type="button" class="secondary" id="settingsLogout">Keluar</button></section>
     ${isAdmin() ? `<section class="panel"><h2>Format nomor surat per layanan</h2>
       <p class="sub">Setiap jenis layanan punya format dan kode sendiri. Penanda: {urut} nomor urut, {kode} kode layanan, {bulanRomawi}, {bulan}, {tahun}. Nomor urut berjalan global per tahun untuk semua layanan.</p>
       <form id="settingsForm">
@@ -827,6 +830,9 @@ function pagePengaturan(box) {
           </fieldset>`;
         }).join('')}
         <p class="error" role="alert"></p><button>Simpan format nomor surat</button></form></section>` : ''}`;
+  box.querySelector('#settingsLogout').onclick = async () => {
+    try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
+  };
   bindForm(box.querySelector('#passwordForm'), async values => {
     if (values.newPassword !== values.repeatPassword) throw new Error('Kata sandi baru dan ulangannya tidak sama.');
     await api('password', {currentPassword:values.currentPassword, newPassword:values.newPassword});
