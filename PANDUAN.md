@@ -18,7 +18,7 @@ Prototipe Windows untuk menguji pengajuan surat dari warga dan loket. Gunakan da
 
 1. Sebagai warga, pilih Domisili, Usaha, atau Pengantar. Pilih keperluan dan klik **Ajukan surat**.
 2. Tunggu pop-up di web petugas yang sedang terbuka, biasanya dalam tiga detik. Klik **Buka**, cek detail pengajuan, lalu simpan hasil verifikasi. Alasan wajib diisi saat menolak.
-3. Untuk pengajuan yang disetujui, klik **Pratinjau surat** lalu **Cetak / Simpan PDF**. Pilih printer atau **Simpan sebagai PDF** pada dialog browser. Gunakan A4 dan matikan header/footer browser jika opsi tersebut aktif.
+3. Untuk pengajuan yang disetujui, klik **Pratinjau surat** lalu **Cetak / Simpan PDF**. Pilih printer atau **Simpan sebagai PDF** pada dialog browser. Gunakan A4; header/footer aplikasi dan bawaan browser disembunyikan otomatis saat mencetak (kop surat tetap tercetak).
 4. Untuk uji loket, klik **Pengajuan loket**, isi NIK contoh atau ketik NIK warga demo, cari warga, dan ajukan layanan. Pengajuan masuk ke antrean yang sama.
 5. Menu **Daftarkan warga** membuat akun baru dengan NIK dan kata sandi yang ditetapkan petugas. Data demo tersimpan di folder data yang dibuat saat server dijalankan.
 
@@ -97,3 +97,20 @@ Catatan: gambar (logo, foto warga, gambar pengumuman/kearifan) dikecilkan di
 browser lalu disimpan sebagai base64 di database. Jaga jumlah dan ukuran
 gambar tetap wajar agar database tidak membengkak; foto warga tidak disalin
 ke tiap pengajuan surat.
+
+## Notifikasi, tab HP, dan cetak surat
+
+- Ikon **lonceng** di sebelah tombol **Keluar** (web dan HP) menampilkan
+  notifikasi dengan tanda angka yang belum dibaca: warga menerima
+  pengumuman desa, kearifan lokal baru, dan perubahan status pengajuannya;
+  petugas menerima pengajuan baru yang menunggu verifikasi. Ketuk
+  notifikasi untuk membuka halaman terkait, atau **Tandai semua dibaca**.
+  Status baca tersimpan di perangkat per akun.
+- **Pembaruan aplikasi** muncul sebagai notifikasi, bukan tombol melayang:
+  web memeriksa `/api/app-version`; di aplikasi Android, ketukan notifikasi
+  memulai pembaruan dari aplikasi, di browser biasa mengunduh APK.
+- Di HP warga, ikon **gerigi Pengaturan** di header selalu terlihat, dan
+  3 tab bawah (Berita Desa, Pengajuan, Status Pengajuan) menempel tetap
+  (freeze) di bawah layar saat konten digulir.
+- Cetak surat bersih tanpa header/footer aplikasi maupun browser; kop
+  surat bertingkat tetap tercetak.
