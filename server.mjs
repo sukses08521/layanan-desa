@@ -15,6 +15,30 @@ const services = [
   {id:'pengantar', code:'SKP', name:'Surat Pengantar', icon:'↗', description:'Pengantar untuk keperluan administrasi', purposes:['Administrasi kependudukan','Pendaftaran sekolah','Administrasi lainnya']}
 ];
 const announcementCategories = ['Berita Desa','Himbauan','Informasi Penting','Pengumuman'];
+/* Bantuan desa: jenis bantuan (PKH bawaan), daftar penerima per jenis,
+   dan antrian online per periode tanggal pengambilan. */
+const defaultBantuanType = () => ({
+  id: randomUUID(), name:'PKH', pickupDate:'', requirements:'', mechanism:'',
+  queue:{startTime:'08:00', durationMinutes:5, quota:100},
+  created:new Date().toISOString(), updated:new Date().toISOString()
+});
+function normalizeBantuanType(item) {
+  const queue = (item && item.queue && typeof item.queue === 'object') ? item.queue : {};
+  return {
+    id: item?.id || randomUUID(),
+    name: typeof item?.name === 'string' && item.name.trim() ? item.name.trim() : 'Bantuan',
+    pickupDate: /^\d{4}-\d{2}-\d{2}$/.test(item?.pickupDate || '') ? item.pickupDate : '',
+    requirements: typeof item?.requirements === 'string' ? item.requirements : '',
+    mechanism: typeof item?.mechanism === 'string' ? item.mechanism : '',
+    queue:{
+      startTime: /^([01]\d|2[0-3]):[0-5]\d$/.test(queue.startTime || '') ? queue.startTime : '08:00',
+      durationMinutes: Math.min(120, Math.max(1, Math.round(Number(queue.durationMinutes) || 5))),
+      quota: Math.min(10000, Math.max(1, Math.round(Number(queue.quota) || 100)))
+    },
+    created: item?.created || new Date().toISOString(),
+    updated: item?.updated || item?.created || new Date().toISOString()
+  };
+}
 const defaultProfile = () => ({name:'Desa Contoh', district:'', regency:'', address:'', phone:'', email:'', headName:'', logo:''});
 const DEFAULT_NUMBER_FORMAT = '{urut}/{kode}/{bulanRomawi}/{tahun}';
 const defaultSettings = () => ({
@@ -66,7 +90,8 @@ function save(next) {
   renameSync(temp,database);
 }
 const seed = () => ({residents:[citizen], accounts:[account(citizen.nik,citizen.name,'warga','WargaDemo2026'),account('admin','Petugas Desa','admin','PetugasDemo2026')], requests:[],
-  profile:defaultProfile(), settings:defaultSettings(), announcements:[], culture:[], dusun:['Dusun Melati']});
+  profile:defaultProfile(), settings:defaultSettings(), announcements:[], culture:[], dusun:['Dusun Melati'],
+  bantuanTypes:[defaultBantuanType()], bantuanRecipients:[], bantuanQueues:[]});
 
 /* Migrasi lunak: data lama (residents hanya nik/name/address, tanpa
    profil/pengumuman/dll) dilengkapi field baru tanpa menghapus apa pun. */
@@ -96,6 +121,16 @@ function normalize(state) {
   for (const resident of next.residents) if (resident.dusun) dusun.add(resident.dusun);
   if (!dusun.size) dusun.add('Dusun Melati');
   next.dusun = [...dusun];
+  // Migrasi lunak bantuan: data lama belum punya -> PKH kosong.
+  // Array kosong yang disengaja (semua jenis dihapus petugas) dipertahankan.
+  next.bantuanTypes = Array.isArray(next.bantuanTypes)
+    ? next.bantuanTypes.map(normalizeBantuanType) : [defaultBantuanType()];
+  const typeIds = new Set(next.bantuanTypes.map(item => item.id));
+  const residentNiks = new Set(next.residents.map(item => item.nik));
+  next.bantuanRecipients = (Array.isArray(next.bantuanRecipients) ? next.bantuanRecipients : [])
+    .filter(item => item && typeIds.has(item.typeId) && residentNiks.has(item.nik));
+  next.bantuanQueues = (Array.isArray(next.bantuanQueues) ? next.bantuanQueues : [])
+    .filter(item => item && typeIds.has(item.typeId) && residentNiks.has(item.nik));
   return next;
 }
 
@@ -260,6 +295,92 @@ function letterNumber(service, reviewedIso) {
     .replaceAll('{tahun}', year);
 }
 
+/* ===== Bantuan: penerima, info pengambilan, antrian online ===== */
+const queueStatuses = ['menunggu','dipanggil','selesai','batal'];
+function bantuanTypeIdsFor(nik) {
+  return [...new Set(data.bantuanRecipients.filter(item => item.nik === nik).map(item => item.typeId))];
+}
+function isBantuanRecipient(nik, typeId) {
+  return data.bantuanRecipients.some(item => item.nik === nik && (!typeId || item.typeId === typeId));
+}
+function requireBantuanAccess(user, typeId) {
+  if (user.role === 'admin') return;
+  if (!isBantuanRecipient(user.nik, typeId)) {
+    problem(403,'Menu bantuan hanya untuk warga penerima bantuan.');
+  }
+}
+function parseBantuanType(body, existing) {
+  const name = field(body.name,80);
+  if (!name) problem(400,'Nama bantuan wajib diisi.');
+  const duplicate = data.bantuanTypes.some(item =>
+    item.id !== existing?.id && item.name.toLowerCase() === name.toLowerCase());
+  if (duplicate) problem(409,'Jenis bantuan dengan nama itu sudah ada.');
+  const pickupDate = field(body.pickupDate,10);
+  if (pickupDate && !/^\d{4}-\d{2}-\d{2}$/.test(pickupDate)) problem(400,'Tanggal pengambilan tidak valid.');
+  const queueBody = (body.queue && typeof body.queue === 'object' && !Array.isArray(body.queue)) ? body.queue : {};
+  const startTime = field(queueBody.startTime,5) || existing?.queue.startTime || '08:00';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) problem(400,'Jam mulai layanan harus format JJ:MM, mis. 08:00.');
+  const durationMinutes = Math.round(Number(queueBody.durationMinutes ?? existing?.queue.durationMinutes ?? 5));
+  if (!Number.isFinite(durationMinutes) || durationMinutes < 1 || durationMinutes > 120) {
+    problem(400,'Durasi per orang harus 1–120 menit.');
+  }
+  const quota = Math.round(Number(queueBody.quota ?? existing?.queue.quota ?? 100));
+  if (!Number.isFinite(quota) || quota < 1 || quota > 10000) problem(400,'Kuota antrian harus 1–10000.');
+  return {
+    id: existing ? existing.id : randomUUID(),
+    name, pickupDate,
+    requirements: field(body.requirements,3000),
+    mechanism: field(body.mechanism,3000),
+    queue:{startTime, durationMinutes, quota},
+    created: existing ? existing.created : new Date().toISOString(),
+    updated: new Date().toISOString()
+  };
+}
+function estimatedQueueTime(type, number) {
+  const [hour, minute] = type.queue.startTime.split(':').map(Number);
+  const total = hour*60 + minute + (number-1)*type.queue.durationMinutes;
+  const hh = String(Math.floor(total/60) % 24).padStart(2,'0');
+  const mm = String(total % 60).padStart(2,'0');
+  return hh+':'+mm;
+}
+function residentSummary(nik) {
+  const resident = data.residents.find(item => item.nik === nik);
+  if (!resident) return {nik, name:'', photo:'', dusun:'', rt:'', rw:''};
+  const {nik:residentNik, name, photo, dusun, rt, rw} = resident;
+  return {nik:residentNik, name, photo, dusun, rt, rw};
+}
+function publicQueue(item) {
+  return {...item, resident:residentSummary(item.nik)};
+}
+/* Ringkasan status antrian satu jenis bantuan untuk periode berjalan
+   (tanggal pengambilan jenis itu). Bentuknya rapi agar kelak mudah
+   dibaca layar monitoring + audio pemanggil di kantor. */
+function queueStatusSummary(type) {
+  const date = type.pickupDate;
+  const queues = data.bantuanQueues
+    .filter(item => item.typeId === type.id && item.date === date)
+    .sort((a,b) => a.number - b.number)
+    .map(publicQueue);
+  const called = queues.filter(item => item.status === 'dipanggil');
+  const waiting = queues.filter(item => item.status === 'menunggu');
+  return {
+    type:{id:type.id, name:type.name, pickupDate:date, queue:type.queue},
+    date,
+    nowServing: called.length ? called[called.length-1] : null,
+    nextWaiting: waiting.length ? waiting[0] : null,
+    counts:{
+      total: queues.filter(item => item.status !== 'batal').length,
+      menunggu: waiting.length,
+      dipanggil: called.length,
+      selesai: queues.filter(item => item.status === 'selesai').length,
+      batal: queues.filter(item => item.status === 'batal').length,
+      quota: type.queue.quota,
+      remainingQuota: Math.max(0, type.queue.quota - queues.filter(item => item.status !== 'batal').length)
+    },
+    queues
+  };
+}
+
 async function handler(req,res) {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -317,6 +438,8 @@ async function handler(req,res) {
         settings: admin ? data.settings : undefined,
         dusun: admin ? data.dusun : undefined,
         resident: own || undefined,
+        bantuanAccess: admin || isBantuanRecipient(user.nik),
+        bantuanTypeIds: admin ? data.bantuanTypes.map(item => item.id) : bantuanTypeIdsFor(user.nik),
         announcementCategories});
     }
     if (method === 'POST' && path === '/api/logout') {
@@ -471,6 +594,152 @@ async function handler(req,res) {
       const fresh = account(user.nik,user.name,user.role,next);
       await commit({...data,accounts:data.accounts.map(item => item.nik === user.nik ? fresh : item)});
       return json(res,200,{ok:true});
+    }
+
+    /* ===== Bantuan =====
+       Petugas mengelola jenis, penerima, info, dan status antrian.
+       Warga hanya bisa mengakses bila terdaftar penerima; warga bukan
+       penerima ditolak server (403), bukan hanya menu disembunyikan. */
+    if (method === 'GET' && path === '/api/bantuan') {
+      requireBantuanAccess(user);
+      const myTypeIds = admin ? null : new Set(bantuanTypeIdsFor(user.nik));
+      const types = data.bantuanTypes.filter(item => admin || myTypeIds.has(item.id));
+      const typeIds = new Set(types.map(item => item.id));
+      return json(res,200,{
+        types,
+        recipients: data.bantuanRecipients
+          .filter(item => typeIds.has(item.typeId) && (admin || item.nik === user.nik))
+          .map(item => ({...item, resident:residentSummary(item.nik)})),
+        queues: data.bantuanQueues
+          .filter(item => typeIds.has(item.typeId) && (admin || item.nik === user.nik))
+          .sort((a,b) => String(b.date).localeCompare(String(a.date)) || a.number - b.number)
+          .map(publicQueue),
+        summaries: types.map(queueStatusSummary)
+          .map(summary => admin ? summary : {...summary,
+            queues: summary.queues.filter(item => item.nik === user.nik),
+            nowServing: summary.nowServing ? {number:summary.nowServing.number, status:summary.nowServing.status} : null,
+            nextWaiting: summary.nextWaiting ? {number:summary.nextWaiting.number, status:summary.nextWaiting.status} : null})
+      });
+    }
+    if (method === 'POST' && path === '/api/bantuan/types') {
+      requireAdmin(user);
+      const item = parseBantuanType(await readBody(req), null);
+      await commit({...data,bantuanTypes:[...data.bantuanTypes,item]});
+      return json(res,201,item);
+    }
+    const bantuanTypeMatch = path.match(/^\/api\/bantuan\/types\/([a-f0-9-]+)(\/delete)?$/);
+    if (method === 'POST' && bantuanTypeMatch) {
+      requireAdmin(user);
+      const existing = data.bantuanTypes.find(item => item.id === bantuanTypeMatch[1]);
+      if (!existing) problem(404,'Jenis bantuan tidak ditemukan.');
+      if (bantuanTypeMatch[2]) {
+        await commit({...data,
+          bantuanTypes:data.bantuanTypes.filter(item => item.id !== existing.id),
+          bantuanRecipients:data.bantuanRecipients.filter(item => item.typeId !== existing.id),
+          bantuanQueues:data.bantuanQueues.filter(item => item.typeId !== existing.id)});
+        return json(res,200,{ok:true});
+      }
+      const item = parseBantuanType(await readBody(req), existing);
+      await commit({...data,bantuanTypes:data.bantuanTypes.map(entry => entry.id === item.id ? item : entry)});
+      return json(res,200,item);
+    }
+    if (method === 'POST' && path === '/api/bantuan/recipients') {
+      requireAdmin(user);
+      const body = await readBody(req);
+      const type = data.bantuanTypes.find(item => item.id === field(body.typeId,60));
+      if (!type) problem(404,'Jenis bantuan tidak ditemukan.');
+      const nik = field(body.nik);
+      if (!data.residents.some(item => item.nik === nik)) {
+        problem(404,'Warga belum ada di Data Warga. Daftarkan warga terlebih dahulu.');
+      }
+      if (isBantuanRecipient(nik, type.id)) problem(409,'Warga sudah terdaftar sebagai penerima '+type.name+'.');
+      const item = {id:randomUUID(), typeId:type.id, nik, created:new Date().toISOString()};
+      await commit({...data,bantuanRecipients:[...data.bantuanRecipients,item]});
+      return json(res,201,{...item, resident:residentSummary(nik)});
+    }
+    const recipientMatch = path.match(/^\/api\/bantuan\/recipients\/([a-f0-9-]+)\/delete$/);
+    if (method === 'POST' && recipientMatch) {
+      requireAdmin(user);
+      const existing = data.bantuanRecipients.find(item => item.id === recipientMatch[1]);
+      if (!existing) problem(404,'Penerima tidak ditemukan.');
+      // Penerima yang dicabut: antrian aktifnya dibatalkan, nomornya tetap
+      // tercatat batal agar nomor warga lain tidak bergeser.
+      const now = new Date().toISOString();
+      await commit({...data,
+        bantuanRecipients:data.bantuanRecipients.filter(item => item.id !== existing.id),
+        bantuanQueues:data.bantuanQueues.map(item =>
+          item.typeId === existing.typeId && item.nik === existing.nik &&
+          ['menunggu','dipanggil'].includes(item.status)
+            ? {...item,status:'batal',updated:now} : item)});
+      return json(res,200,{ok:true});
+    }
+    /* Status antrian terkini per jenis (fondasi layar monitoring kantor). */
+    if (method === 'GET' && path === '/api/bantuan/queue-status') {
+      const typeId = new URL(req.url,'http://localhost').searchParams.get('typeId') || '';
+      const type = data.bantuanTypes.find(item => item.id === typeId);
+      if (!type) problem(404,'Jenis bantuan tidak ditemukan.');
+      requireBantuanAccess(user, type.id);
+      const summary = queueStatusSummary(type);
+      if (!admin) {
+        summary.queues = summary.queues.filter(item => item.nik === user.nik);
+        if (summary.nowServing) summary.nowServing = {number:summary.nowServing.number, status:summary.nowServing.status};
+        if (summary.nextWaiting) summary.nextWaiting = {number:summary.nextWaiting.number, status:summary.nextWaiting.status};
+      }
+      return json(res,200,summary);
+    }
+    /* Daftar antrian online oleh penerima sendiri. Satu antrian aktif per
+       warga per jenis per periode (tanggal pengambilan). Nomor tidak pernah
+       dipakai ulang: pembatalan tidak menggeser nomor/perkiraan jam warga
+       lain; daftar lagi setelah batal mendapat nomor baru paling belakang. */
+    if (method === 'POST' && path === '/api/bantuan/queue') {
+      if (admin) problem(403,'Antrian online didaftarkan oleh warga penerima sendiri.');
+      const body = await readBody(req);
+      const type = data.bantuanTypes.find(item => item.id === field(body.typeId,60));
+      if (!type) problem(404,'Jenis bantuan tidak ditemukan.');
+      requireBantuanAccess(user, type.id);
+      if (!type.pickupDate) problem(400,'Tanggal pengambilan '+type.name+' belum diatur petugas.');
+      const period = data.bantuanQueues.filter(item => item.typeId === type.id && item.date === type.pickupDate);
+      const mine = period.filter(item => item.nik === user.nik);
+      const active = mine.find(item => ['menunggu','dipanggil'].includes(item.status));
+      if (active) return json(res,200,publicQueue(active)); // idempoten: klik ulang = kartu yang sama
+      if (mine.some(item => item.status === 'selesai')) {
+        problem(409,'Anda sudah selesai mengambil '+type.name+' pada periode ini.');
+      }
+      const taken = period.filter(item => item.status !== 'batal').length;
+      if (taken >= type.queue.quota) problem(409,'Kuota antrian '+type.name+' periode ini sudah penuh.');
+      const number = period.reduce((max,item) => Math.max(max,item.number), 0) + 1;
+      const now = new Date().toISOString();
+      const item = {id:randomUUID(), typeId:type.id, nik:user.nik, number,
+        date:type.pickupDate, estimatedTime:estimatedQueueTime(type,number),
+        status:'menunggu', created:now, updated:now};
+      await commit({...data,bantuanQueues:[...data.bantuanQueues,item]});
+      return json(res,201,publicQueue(item));
+    }
+    const queueCancelMatch = path.match(/^\/api\/bantuan\/queue\/([a-f0-9-]+)\/cancel$/);
+    if (method === 'POST' && queueCancelMatch) {
+      const existing = data.bantuanQueues.find(item => item.id === queueCancelMatch[1]);
+      if (!existing) problem(404,'Antrian tidak ditemukan.');
+      if (!admin && existing.nik !== user.nik) problem(403,'Antrian ini bukan milik Anda.');
+      if (existing.status === 'selesai') problem(409,'Antrian sudah selesai, tidak bisa dibatalkan.');
+      if (existing.status === 'batal') return json(res,200,publicQueue(existing));
+      const updated = {...existing,status:'batal',updated:new Date().toISOString()};
+      await commit({...data,bantuanQueues:data.bantuanQueues.map(item => item.id === updated.id ? updated : item)});
+      return json(res,200,publicQueue(updated));
+    }
+    const queueStatusMatch = path.match(/^\/api\/bantuan\/queue\/([a-f0-9-]+)\/status$/);
+    if (method === 'POST' && queueStatusMatch) {
+      requireAdmin(user);
+      const existing = data.bantuanQueues.find(item => item.id === queueStatusMatch[1]);
+      if (!existing) problem(404,'Antrian tidak ditemukan.');
+      const body = await readBody(req);
+      const status = field(body.status,20);
+      if (!queueStatuses.includes(status)) problem(400,'Status antrian tidak valid.');
+      const now = new Date().toISOString();
+      const updated = {...existing,status,updated:now,
+        calledAt: status === 'dipanggil' ? now : existing.calledAt,
+        finishedAt: status === 'selesai' ? now : existing.finishedAt};
+      await commit({...data,bantuanQueues:data.bantuanQueues.map(item => item.id === updated.id ? updated : item)});
+      return json(res,200,publicQueue(updated));
     }
     if (method === 'GET' && path === '/api/requests') {
       return json(res,200,data.requests.filter(item => admin || item.resident.nik === user.nik));
