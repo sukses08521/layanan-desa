@@ -820,6 +820,13 @@ function numberExample(format, code) {
 }
 function pagePengaturan(box) {
   box.innerHTML = `<h1 class="page-title">Pengaturan</h1>
+    ${!isAdmin() ? `<section class="panel"><div class="dashboard-name" style="margin:0">
+      ${ownResident && ownResident.photo
+        ? '<img class="dashboard-photo" src="'+ownResident.photo+'" alt="Foto '+escape(user.name)+'">'
+        : '<span class="dashboard-photo avatar" aria-hidden="true">'+escape(initials(user.name))+'</span>'}
+      <div><strong style="font-size:1.15rem">${escape(user.name)}</strong>
+      <div class="sub" style="margin:0">Warga${ownResident && ownResident.dusun ? ' · '+escape(ownResident.dusun) : ''}</div></div>
+      </div></section>` : ''}
     ${!isAdmin() && ownResident ? `<section class="panel"><h2>Data saya</h2><dl>
       <dt>Nama</dt><dd>${escape(ownResident.name)}</dd>
       <dt>NIK</dt><dd>${escape(ownResident.nik)}</dd>
