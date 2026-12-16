@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0c3b2e">
+<meta name="description" content="Layar monitoring antrian bantuan desa untuk kantor desa.">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/monitoring.css">
+<title>Monitoring Antrian Bantuan — Layanan Desa</title>
+</head>
+<body>
+<div class="monitor-shell">
+  <header class="monitor-header">
+    <div class="monitor-brand">
+      <img id="villageLogo" src="/icon.png" alt="">
+      <div>
+        <p class="monitor-eyebrow">Layanan Desa · Antrian Bantuan</p>
+        <h1 id="villageName">Memuat…</h1>
+      </div>
+    </div>
+    <div class="monitor-clock" aria-label="Tanggal dan jam saat ini">
+      <strong id="clockTime">--:--:--</strong>
+      <span id="clockDate">Memuat tanggal…</span>
+    </div>
+  </header>
+
+  <section class="monitor-toolbar" aria-label="Pengaturan layar monitoring">
+    <label class="type-picker">Jenis bantuan
+      <select id="typeSelect" aria-label="Pilih jenis bantuan"></select>
+    </label>
+    <div class="monitor-actions">
+      <button type="button" id="enableSound">Aktifkan suara</button>
+      <button type="button" id="recall" class="secondary" disabled>Panggil ulang</button>
+      <button type="button" id="fullscreen" class="secondary">Layar penuh</button>
+    </div>
+    <label class="range-control">Volume
+      <input id="volume" type="range" min="0" max="1" step="0.05" value="1">
+    </label>
+    <label class="range-control">Kecepatan
+      <input id="rate" type="range" min="0.7" max="1.2" step="0.05" value="0.95">
+    </label>
+    <p id="monitorStatus" class="monitor-status" role="status">Menghubungkan ke server…</p>
+  </section>
+
+  <main class="monitor-main">
+    <section class="now-card" aria-labelledby="nowLabel">
+      <p id="nowLabel" class="card-label">Sedang dipanggil</p>
+      <div id="nowNumber" class="now-number" aria-live="polite">—</div>
+      <h2 id="nowName">Belum ada nomor dipanggil</h2>
+      <p id="nowMeta" class="now-meta">Menunggu petugas memanggil nomor antrian.</p>
+    </section>
+
+    <aside class="side-cards" aria-label="Ringkasan antrian">
+      <section class="side-card next-card">
+        <p class="card-label">Berikutnya</p>
+        <div class="next-line">
+          <strong id="nextNumber">—</strong>
+          <span id="nextName">Belum ada antrian menunggu</span>
+        </div>
+        <p id="nextMeta">—</p>
+      </section>
+      <section class="side-card counts-card">
+        <p class="card-label">Antrian hari ini</p>
+        <div class="counts">
+          <div><strong id="countWaiting">0</strong><span>Menunggu</span></div>
+          <div><strong id="countDone">0</strong><span>Selesai</span></div>
+          <div><strong id="countTotal">0</strong><span>Terdaftar</span></div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <section class="ticker" aria-label="Running text nomor antrian dan nama">
+    <div class="ticker-track" id="tickerTrack">
+      <span id="tickerText">Memuat antrian bantuan…</span>
+      <span id="tickerTextCopy" aria-hidden="true">Memuat antrian bantuan…</span>
+    </div>
+  </section>
+</div>
+
+<section id="accessDenied" class="access-denied" hidden>
+  <h1>Layar monitoring khusus petugas</h1>
+  <p>Silakan masuk memakai akun petugas, lalu buka kembali halaman monitoring.</p>
+  <a href="/">Kembali ke halaman masuk</a>
+</section>
+
+<script type="module" src="/monitoring.js"></script>
+</body>
+</html>
