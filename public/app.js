@@ -383,12 +383,39 @@ function pageLayanan(box) {
   renderRows();
 }
 
-function kopMarkup() {
+/* Kop surat bertingkat, urutan persis:
+   PEMERINTAH KABUPATEN <kabupaten> / KECAMATAN <kecamatan> / DESA <desa>.
+   Kata awalan yang sudah ditulis pengguna (Kabupaten/Kecamatan/Desa/
+   Pemerintah) tidak didobelkan. Field kosong: baris disembunyikan di
+   cetakan; di pratinjau (preview=true) tampil placeholder rapi. */
+function kopNamePart(value, prefixes) {
+  let text = String(value || '').trim().replace(/\s+/g,' ');
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const prefix of prefixes) {
+      const match = text.match(new RegExp('^'+prefix+'\\s+','i'));
+      if (match) { text = text.slice(match[0].length).trim(); changed = true; }
+    }
+  }
+  return text.toUpperCase();
+}
+function kopLines(source, preview) {
+  const regencyRaw = String(source.regency || '').trim();
+  const isKota = /^kota\s+/i.test(regencyRaw.replace(/^pemerintah\s+/i,''));
+  const regency = kopNamePart(regencyRaw, ['pemerintah','kabupaten','kota']);
+  const district = kopNamePart(source.district, ['pemerintah','kecamatan']);
+  const village = kopNamePart(source.name, ['pemerintah','desa']);
   const lines = [
-    profile.regency ? 'PEMERINTAH '+profile.regency.toUpperCase() : '',
-    profile.district ? 'KECAMATAN '+profile.district.toUpperCase() : '',
-    'PEMERINTAH '+profile.name.toUpperCase()
+    regency ? 'PEMERINTAH '+(isKota ? 'KOTA ' : 'KABUPATEN ')+regency
+      : (preview ? 'PEMERINTAH KABUPATEN …' : ''),
+    district ? 'KECAMATAN '+district : (preview ? 'KECAMATAN …' : ''),
+    village ? 'DESA '+village : (preview ? 'DESA …' : '')
   ].filter(Boolean);
+  return lines;
+}
+function kopMarkup(preview) {
+  const lines = kopLines(profile, preview);
   const contact = [profile.address, profile.phone ? 'Telp. '+profile.phone : '', profile.email].filter(Boolean).join(' · ');
   return `<div class="letterhead kop">${profile.logo ? '<img class="kop-logo" src="'+profile.logo+'" alt="">' : ''}
     <div>${lines.map((line,index) => '<div class="'+(index===lines.length-1 ? 'kop-name' : 'kop-line')+'">'+escape(line)+'</div>').join('')}
@@ -409,7 +436,7 @@ function pageProfil(box) {
       </dl></div>
     </section>
     <section class="panel"><h2>Model kop surat</h2><p class="sub">Kop ini dipakai pada surat yang dicetak.</p>
-      <div class="sheet kop-preview">${kopMarkup()}<p class="number">Nomor 001/SKD/XII/2026</p></div></section>
+      <div class="sheet kop-preview">${kopMarkup(true)}<p class="number">Nomor 001/SKD/XII/2026</p></div></section>
     ${isAdmin() ? `<section class="panel"><h2>Edit profil desa</h2>
       <form id="profileForm">
         <label>Logo desa<input name="logo" type="file" accept="image/*"><small>PNG transparan disarankan; dikecilkan otomatis.</small></label>
@@ -602,11 +629,11 @@ function cultureForm(item) {
   });
 }
 
-function numberExample(format) {
+function numberExample(format, code) {
   const roman = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
   const now = new Date();
   return String(format || '')
-    .replaceAll('{urut}','001').replaceAll('{kode}','SKD')
+    .replaceAll('{urut}','001').replaceAll('{kode}',code || 'SKD')
     .replaceAll('{bulanRomawi}',roman[now.getMonth()])
     .replaceAll('{bulan}',String(now.getMonth()+1).padStart(2,'0'))
     .replaceAll('{tahun}',String(now.getFullYear()));
@@ -625,12 +652,21 @@ function pagePengaturan(box) {
         <label>Kata sandi baru<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><small>Minimal 8 karakter.</small></label>
         <label>Ulangi kata sandi baru<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
         <p class="error" role="alert"></p><button>Ganti kata sandi</button></form></section>
-    ${isAdmin() ? `<section class="panel"><h2>Format nomor surat</h2>
+    ${isAdmin() ? `<section class="panel"><h2>Format nomor surat per layanan</h2>
+      <p class="sub">Setiap jenis layanan punya format dan kode sendiri. Penanda: {urut} nomor urut, {kode} kode layanan, {bulanRomawi}, {bulan}, {tahun}. Nomor urut berjalan global per tahun untuk semua layanan.</p>
       <form id="settingsForm">
-        <label>Format<input name="numberFormat" maxlength="80" required value="${escape(settings ? settings.numberFormat : '')}">
-        <small>Penanda: {urut} nomor urut, {kode} kode layanan (SKD/SKU/SKP), {bulanRomawi}, {bulan}, {tahun}.</small></label>
-        <p class="sub">Contoh hasil: <strong id="numberExample">${escape(numberExample(settings && settings.numberFormat))}</strong></p>
-        <p class="error" role="alert"></p><button>Simpan format</button></form></section>` : ''}`;
+        ${(services || []).map(service => {
+          const entry = (settings && settings.numberFormats && settings.numberFormats[service.id]) ||
+            {format:(settings && settings.numberFormat) || '{urut}/{kode}/{bulanRomawi}/{tahun}', code:service.code};
+          return `<fieldset class="number-service"><legend>${escape(service.name)}</legend>
+            <div class="form-grid">
+            <label>Format nomor<input name="format_${service.id}" maxlength="80" required value="${escape(entry.format)}"></label>
+            <label>Kode layanan {kode}<input name="code_${service.id}" maxlength="20" required value="${escape(entry.code)}"></label>
+            </div>
+            <p class="sub">Contoh hasil: <strong data-number-example="${service.id}">${escape(numberExample(entry.format, entry.code))}</strong></p>
+          </fieldset>`;
+        }).join('')}
+        <p class="error" role="alert"></p><button>Simpan format nomor surat</button></form></section>` : ''}`;
   bindForm(box.querySelector('#passwordForm'), async values => {
     if (values.newPassword !== values.repeatPassword) throw new Error('Kata sandi baru dan ulangannya tidak sama.');
     await api('password', {currentPassword:values.currentPassword, newPassword:values.newPassword});
@@ -639,12 +675,24 @@ function pagePengaturan(box) {
   });
   if (isAdmin()) {
     const form = box.querySelector('#settingsForm');
-    form.elements.numberFormat.oninput = event => {
-      box.querySelector('#numberExample').textContent = numberExample(event.target.value);
-    };
+    for (const service of services || []) {
+      const updateExample = () => {
+        box.querySelector('[data-number-example="'+service.id+'"]').textContent =
+          numberExample(form.elements['format_'+service.id].value, form.elements['code_'+service.id].value);
+      };
+      form.elements['format_'+service.id].oninput = updateExample;
+      form.elements['code_'+service.id].oninput = updateExample;
+    }
     bindForm(form, async values => {
-      settings = await api('settings', values);
-      notify('Format nomor surat disimpan.');
+      const numberFormats = {};
+      for (const service of services || []) {
+        numberFormats[service.id] = {
+          format: values['format_'+service.id],
+          code: values['code_'+service.id]
+        };
+      }
+      settings = await api('settings', {numberFormats});
+      notify('Format nomor surat per layanan disimpan.');
     });
   }
 }

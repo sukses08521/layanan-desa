@@ -262,6 +262,9 @@ button.danger{color:var(--bad)}
 .letterhead.kop>div{flex:1}
 .kop-logo{width:78px;height:78px;object-fit:contain;flex:none}
 .kop-line{font-size:.95em;letter-spacing:.04em}
+.kop-line:nth-child(2){font-weight:600}
+.number-service{border:1px solid var(--line);border-radius:14px;padding:14px 16px 6px;margin:0 0 14px}
+.number-service legend{font-weight:800;color:var(--green);padding:0 6px}
 .kop-name{font-size:1.25em;font-weight:bold;letter-spacing:.05em}
 .kop-address{font-size:.82em;margin-top:3px}
 
