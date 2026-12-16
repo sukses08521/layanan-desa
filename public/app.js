@@ -4,21 +4,62 @@ const dialog = document.querySelector('#dialog');
 const alerts = document.querySelector('#alerts');
 const letter = document.querySelector('#letter');
 const dateFormat = new Intl.DateTimeFormat('id-ID',{dateStyle:'long',timeZone:'Asia/Jakarta'});
-let user, services, timer, known, allItems=[], filter='all', query='';
+let user, services, profile, settings, dusunList=[], ownResident, announcementCategories=[];
+let timer, known, allItems=[], filter='all', query='', page='dashboard';
+let announcements=[], cultureItems=[], residentsData=[];
+const wargaView = {dusun:'all', rt:'', rw:'', q:'', sortKey:'name', sortDir:1};
 const icons={
  domisili:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
  usaha:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.7-5h14.6L21 9M3 9v11a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V9M3 9h18M9 21v-6h6v6"/></svg>',
  pengantar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3h7v7M21 3l-9 9M19 14v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/></svg>'};
-const initials=name=>name.split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const navIcons={
+ dashboard:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+ layanan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M9 13h6M9 17h6"/></svg>',
+ profil:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg>',
+ pengumuman:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-7v16L3 13v-2zM11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
+ warga:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.3c2 .6 3.3 2.2 3.7 4.7"/></svg>',
+ kearifan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-3-7-7V5c4 0 7 3 7 7 0-4 3-7 7-7v9c0 4-3 7-7 7zM12 21v-9"/></svg>',
+ pengaturan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>'};
+const initials=name=>String(name||'?').split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 const relative=value=>{const mins=Math.round((Date.now()-new Date(value))/60000);if(mins<1)return'baru saja';if(mins<60)return mins+' menit lalu';const h=Math.round(mins/60);if(h<24)return h+' jam lalu';const d=Math.round(h/24);return d<30?d+' hari lalu':formatDate(value)};
 const greeting=()=>{const h=Number(new Intl.DateTimeFormat('id-ID',{hour:'numeric',hour12:false,timeZone:'Asia/Jakarta'}).format(new Date()));return h<11?'Selamat pagi':h<15?'Selamat siang':h<19?'Selamat sore':'Selamat malam'};
 const titles = {pending:'Menunggu verifikasi',approved:'Disetujui',rejected:'Ditolak'};
 const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate = value => dateFormat.format(new Date(value));
+const formatBirth = value => value ? new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(value+'T00:00:00Z')) : '';
 const serviceFor = id => services.find(service => service.id === id);
 const formData = form => Object.fromEntries(new FormData(form));
 const requestKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),byte => byte.toString(16).padStart(2,'0')).join('');
+const isAdmin = () => user && user.role === 'admin';
 
+/* Logika murni tabel warga (diuji terpisah): saring dusun/RT/RW/cari, lalu urutkan. */
+function filterResidents(list, view) {
+  const q = String(view.q || '').trim().toLowerCase();
+  return list.filter(item =>
+    (view.dusun === 'all' || item.dusun === view.dusun) &&
+    (!view.rt || item.rt === view.rt) &&
+    (!view.rw || item.rw === view.rw) &&
+    (!q || [item.name,item.nik,item.dusun,item.birthPlace].join(' ').toLowerCase().includes(q)));
+}
+function sortResidents(list, key, dir) {
+  const value = item => {
+    if (key === 'photo') return item.photo ? 0 : 1;
+    if (key === 'ttl') return (item.birthDate || '9999') + ' ' + (item.birthPlace || '');
+    return String(item[key] ?? '').toLowerCase();
+  };
+  return [...list].sort((a,b) => {
+    const va = value(a), vb = value(b);
+    const cmp = typeof va === 'number' ? va - vb : String(va).localeCompare(String(vb),'id',{numeric:true});
+    return (cmp || String(a.name).localeCompare(String(b.name),'id')) * (dir < 0 ? -1 : 1);
+  });
+}
+
+/* Tab bawah warga di HP: halaman mana menyalakan tab mana. */
+function wargaTabForPage(current) {
+  if (current === 'pengajuan') return 'pengajuan';
+  if (current === 'status' || current === 'layanan') return 'status';
+  return 'berita';
+}
 async function api(path, body) {
   const response = await fetch('/api/'+path, body === undefined ? {} : {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result = await response.json();
@@ -30,12 +71,28 @@ function bindForm(form, handler) {
     event.preventDefault();
     const button = event.submitter;
     const error = form.querySelector('.error');
-    error.textContent = '';
+    if (error) error.textContent = '';
     if (button) button.disabled = true;
-    try { await handler(formData(form),event); }
-    catch (failure) { error.textContent = failure.message; }
+    try { await handler(formData(form),form,event); }
+    catch (failure) { if (error) error.textContent = failure.message; else notify(failure.message); }
     finally { if (button) button.disabled = false; }
   };
+}
+/* Kecilkan gambar di browser sebelum dikirim: maks sisi terpanjang,
+   JPEG untuk foto/gambar konten, PNG untuk logo agar transparan tetap. */
+async function compressImage(file, maxSide=800, quality=0.82, keepPng=false) {
+  if (!file || !file.size) return undefined;
+  if (!file.type.startsWith('image/')) throw new Error('Berkas harus berupa gambar.');
+  if (file.size > 8*1024*1024) throw new Error('Gambar terlalu besar (maks 8 MB).');
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, maxSide/Math.max(bitmap.width,bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+  canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+  const context = canvas.getContext('2d');
+  if (!keepPng) { context.fillStyle = '#ffffff'; context.fillRect(0,0,canvas.width,canvas.height); }
+  context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  return canvas.toDataURL(keepPng ? 'image/png' : 'image/jpeg', quality);
 }
 function openDialog(title, content) {
   dialog.innerHTML = '<div class="dialog-head"><h2>'+escape(title)+'</h2><button class="secondary close" aria-label="Tutup" type="button">×</button></div>'+content;
@@ -60,6 +117,7 @@ function notify(message, item) {
   alerts.append(notice);
   if (!item) setTimeout(() => notice.remove(),5000);
 }
+
 function login() {
   clearInterval(timer);
   user = undefined;
@@ -67,67 +125,536 @@ function login() {
   alerts.replaceChildren();
   if (dialog.open) dialog.close();
   app.innerHTML = `<div class="login-grid"><section class="hero"><p class="eyebrow">Portal pelayanan desa</p><h1>Urus surat desa, cukup dari HP</h1><p>Tidak perlu antre di balai desa. Ajukan surat, pantau verifikasi, dan terima hasilnya.</p>
-  <ul class="feature-list"><li><span class="tick">✓</span> Pengajuan domisili, usaha, dan pengantar</li><li><span class="tick">✓</span> Status verifikasi terpantau langsung</li><li><span class="tick">✓</span> Petugas menerima pemberitahuan pengajuan baru</li></ul></section>
-  <section class="panel login-card"><h2>Masuk</h2><p class="sub">Gunakan NIK dan kata sandi yang terdaftar.</p><form id="login"><label>NIK / akun petugas<input name="nik" autocomplete="username" placeholder="16 digit NIK" required></label>
-  <label>Kata sandi<span class="password-wrap"><input name="password" type="password" autocomplete="current-password" required><button type="button" id="showPassword" aria-label="Tampilkan kata sandi">Lihat</button></span></label><p class="error" role="alert"></p><button>Masuk</button></form>
-  <div class="demo"><strong>Akun uji coba</strong><div class="actions"><button class="secondary" data-demo="warga">Isi akun warga</button><button class="secondary" data-demo="admin">Isi akun petugas</button></div></div></section></div>`;
+  <ul class="feature-list"><li><span class="tick">✓</span> Pengajuan domisili, usaha, dan pengantar</li><li><span class="tick">✓</span> Pengumuman dan informasi desa terbaru</li><li><span class="tick">✓</span> Status verifikasi terpantau langsung</li></ul></section>
+  <section class="panel login-card"><h2>Masuk</h2><p class="sub">Gunakan NIK dan kata sandi yang terdaftar. Belum punya akun? Hubungi petugas desa.</p><form id="login"><label>NIK / akun petugas<input name="nik" autocomplete="username" placeholder="16 digit NIK" required></label>
+  <label>Kata sandi<span class="password-wrap"><input name="password" type="password" autocomplete="current-password" required><button type="button" id="showPassword" aria-label="Tampilkan kata sandi">Lihat</button></span></label><p class="error" role="alert"></p><button>Masuk</button></form></section></div>`;
   const form = document.querySelector('#login');
   document.querySelector('#showPassword').onclick = event => { const input=form.elements.password; const show=input.type==='password'; input.type=show?'text':'password'; event.target.textContent=show?'Sembunyi':'Lihat'; };
-  for (const button of app.querySelectorAll('[data-demo]')) button.onclick = () => {
-    const admin = button.dataset.demo === 'admin';
-    form.elements.nik.value = admin ? 'admin' : '0000000000000001';
-    form.elements.password.value = admin ? 'PetugasDemo2026' : 'WargaDemo2026';
-  };
-  bindForm(form,async values => { await api('login',values); await dashboard(); });
+  bindForm(form,async values => { await api('login',values); await startApp(); });
 }
-async function dashboard() {
+
+async function startApp() {
   const session = await api('session');
   user = session.user;
   services = session.services;
+  profile = session.profile;
+  settings = session.settings;
+  dusunList = session.dusun || [];
+  ownResident = session.resident;
+  announcementCategories = session.announcementCategories || ['Pengumuman'];
   known = null;
-  const admin = user.role === 'admin';
-  identity.innerHTML = '<span class="avatar" aria-hidden="true">'+escape(initials(user.name))+'</span><span class="identity-text">'+escape(user.name)+'<small>'+(user.role==='admin'?'Petugas desa':'Warga')+'</small></span> <button class="secondary" id="logout">Keluar</button>';
+  page = 'dashboard';
+  identity.innerHTML = '<span class="avatar" aria-hidden="true">'+escape(initials(user.name))+'</span><span class="identity-text">'+escape(user.name)+'<small>'+(isAdmin()?'Petugas desa':'Warga')+'</small></span> <button class="secondary" id="logout">Keluar</button>';
   document.querySelector('#logout').onclick = async () => {
     try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
   };
-  const stats = `<section class="stats" id="stats" aria-label="Ringkasan pengajuan"></section>`;
-  const toolbar = `<div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="search" type="search" placeholder="Cari nama, layanan, atau keperluan…" aria-label="Cari pengajuan"></label>
-    <div class="chips" role="group" aria-label="Saring status">${[['all','Semua'],['pending','Menunggu'],['approved','Disetujui'],['rejected','Ditolak']].map(([value,label])=>'<button class="chip" data-filter="'+value+'" aria-pressed="'+(filter===value)+'">'+label+'</button>').join('')}</div></div>`;
-  app.innerHTML = admin ? `<section class="hero compact"><p class="eyebrow">Web petugas</p><h1>${greeting()}, ${escape(user.name)}</h1><p>Verifikasi pengajuan warga dan cetak surat yang disetujui.</p>
-    <div class="actions"><button id="counter">Pengajuan loket</button><button id="register" class="secondary">Daftarkan warga</button></div></section>${stats}
-    <section class="history"><div class="section-heading"><h2>Antrean pengajuan</h2><span class="count" id="count"></span></div>${toolbar}<div id="requests" class="panel queue"></div></section>` :
-    `<section class="hero compact"><p class="eyebrow">Portal warga</p><h1>${greeting()}, ${escape(user.name)}</h1><p>Pilih surat yang ingin Anda ajukan, lalu pantau hasil verifikasinya di sini.</p></section>${stats}
-    <section><h2>Layanan tersedia</h2><div class="services">${services.map(service => `<button class="service" data-service="${service.id}"><span class="service-icon" aria-hidden="true">${icons[service.id]||''}</span><strong>${service.name}</strong><small>${service.description}</small><span class="arrow" aria-hidden="true">→</span></button>`).join('')}</div></section>
-    <section class="history"><div class="section-heading"><h2>Pengajuan saya</h2><span class="count" id="count"></span></div>${toolbar}<div id="requests" class="panel queue"></div></section>`;
-  if (admin) {
-    document.querySelector('#counter').onclick = counter;
-    document.querySelector('#register').onclick = register;
-  } else {
-    for (const button of app.querySelectorAll('[data-service]')) button.onclick = () => submission(null,button.dataset.service);
-  }
-  const search = document.querySelector('#search');
-  search.value = query;
-  search.oninput = () => { query = search.value.trim().toLowerCase(); renderRows(); };
-  for (const chip of app.querySelectorAll('[data-filter]')) chip.onclick = () => {
-    filter = chip.dataset.filter;
-    for (const other of app.querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other===chip));
-    renderRows();
-  };
+  renderShell();
+  await showPage('dashboard');
   await refresh();
   clearInterval(timer);
   timer = setInterval(refresh,2500);
 }
+function navItems() {
+  const items = [
+    ['dashboard','Dashboard'],['layanan','Layanan Surat'],['profil','Profil Desa'],
+    ['pengumuman','Pengumuman']];
+  if (isAdmin()) items.push(['warga','Data Warga Desa']);
+  items.push(['kearifan','Kearifan Lokal Desa'],['pengaturan','Pengaturan']);
+  return items;
+}
+function renderShell() {
+  app.innerHTML = `<div class="layout ${isAdmin() ? 'role-admin' : 'role-warga'}">
+    ${isAdmin() ? '<button class="drawer-toggle" id="drawerToggle" aria-label="Buka menu navigasi" aria-expanded="false">☰<span>Menu</span></button><div class="drawer-overlay" id="drawerOverlay" hidden></div>' : ''}
+    <aside class="sidenav" id="sidenav" aria-label="Menu utama">
+      <div class="side-brand">${profile.logo ? '<img src="'+profile.logo+'" alt="">' : '<img src="/icon.png" alt="">'}
+        <span>${escape(profile.name)}<small>${isAdmin()?'Web petugas':'Portal warga'}</small></span></div>
+      <nav>${navItems().map(([id,label]) =>
+        '<button class="nav-item" data-page="'+id+'" aria-current="'+(page===id?'page':'false')+'">'+navIcons[id]+'<span>'+label+'</span></button>').join('')}
+      </nav>
+    </aside>
+    <section class="page" id="page" tabindex="-1"></section>
+  </div>
+  ${isAdmin() ? '' : `<nav class="bottom-tabs" aria-label="Navigasi warga">
+    <button class="bottom-tab" data-tab="berita">${navIcons.pengumuman}<span>Berita Desa</span></button>
+    <button class="bottom-tab main" data-tab="pengajuan"><span class="tab-plus" aria-hidden="true">+</span><span>Pengajuan</span></button>
+    <button class="bottom-tab" data-tab="status">${navIcons.layanan}<span>Status Pengajuan</span></button>
+  </nav>`}`;
+  for (const button of app.querySelectorAll('[data-page]')) {
+    button.onclick = () => { closeDrawer(); showPage(button.dataset.page).catch(error => notify(error.message)); };
+  }
+  const toggle = app.querySelector('#drawerToggle');
+  if (toggle) {
+    toggle.onclick = () => {
+      const open = app.querySelector('#sidenav').classList.toggle('open');
+      toggle.setAttribute('aria-expanded', String(open));
+      app.querySelector('#drawerOverlay').hidden = !open;
+    };
+    app.querySelector('#drawerOverlay').onclick = closeDrawer;
+  }
+  for (const button of app.querySelectorAll('[data-tab]')) {
+    button.onclick = () => {
+      const target = {berita:'dashboard', pengajuan:'pengajuan', status:'status'}[button.dataset.tab];
+      showPage(target).catch(error => notify(error.message));
+    };
+  }
+}
+function closeDrawer() {
+  app.querySelector('#sidenav')?.classList.remove('open');
+  const overlay = app.querySelector('#drawerOverlay');
+  if (overlay) overlay.hidden = true;
+  app.querySelector('#drawerToggle')?.setAttribute('aria-expanded','false');
+}
+async function showPage(next) {
+  page = next;
+  for (const button of app.querySelectorAll('[data-page]')) {
+    button.setAttribute('aria-current', String(button.dataset.page === page ? 'page' : 'false'));
+    button.classList.toggle('active', button.dataset.page === page);
+  }
+  const box = document.querySelector('#page');
+  if (!box) return;
+  box.innerHTML = '<p class="empty">Memuat…</p>';
+  for (const button of app.querySelectorAll('[data-tab]')) {
+    const active = button.dataset.tab === wargaTabForPage(page);
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-current', active ? 'page' : 'false');
+  }
+  if (page === 'dashboard') await pageDashboard(box);
+  else if (page === 'pengajuan') pagePengajuan(box);
+  else if (page === 'status') pageStatus(box);
+  else if (page === 'layanan') pageLayanan(box);
+  else if (page === 'profil') pageProfil(box);
+  else if (page === 'pengumuman') await pagePengumuman(box);
+  else if (page === 'warga') await pageWarga(box);
+  else if (page === 'kearifan') await pageKearifan(box);
+  else if (page === 'pengaturan') pagePengaturan(box);
+  window.scrollTo({top:0});
+}
+
+const statsMarkup = '<section class="stats" id="stats" aria-label="Ringkasan pengajuan"></section>';
+function announcementCard(item) {
+  return `<article class="content-card">${item.image ? '<img src="'+item.image+'" alt="">' : ''}
+    <div class="content-body"><span class="badge">${escape(item.category)}</span>${item.pinned ? ' <span class="badge pin">Disematkan</span>' : ''}
+    <h3>${escape(item.title)}</h3><p>${escape(item.body)}</p>
+    <small>${formatDate(item.created)} · ${relative(item.created)}</small>
+    ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-ann="'+item.id+'">Edit</button><button class="secondary danger" data-del-ann="'+item.id+'">Hapus</button></div>' : ''}
+    </div></article>`;
+}
+async function pageDashboard(box) {
+  announcements = await api('announcements');
+  box.innerHTML = `<section class="hero compact"><p class="eyebrow">${isAdmin()?'Web petugas':'Portal warga'} · ${escape(profile.name)}</p>
+    <h1>${greeting()}, ${escape(user.name)}</h1>
+    <p>${isAdmin() ? 'Verifikasi pengajuan warga, kelola data dan pengumuman desa.' : 'Pilih surat yang ingin Anda ajukan, pantau hasilnya, dan ikuti informasi terbaru desa.'}</p>
+    <div class="actions">${isAdmin()
+      ? '<button id="counter">Pengajuan loket</button><button id="goQueue" class="secondary">Antrean pengajuan</button>'
+      : '<button id="goLayanan">Ajukan surat</button><button id="goAnn" class="secondary">Lihat pengumuman</button>'}</div></section>
+    ${statsMarkup}
+    ${isAdmin() ? '' : `<section class="quick-menu" aria-label="Menu desa">
+      ${[['profil','Profil Desa'],['pengumuman','Pengumuman'],['kearifan','Kearifan Lokal'],['pengaturan','Pengaturan']]
+        .map(([id,label]) => '<button class="quick-item" data-go="'+id+'">'+navIcons[id]+'<span>'+label+'</span></button>').join('')}
+    </section>`}
+    <section><div class="section-heading"><h2>Pengumuman terbaru</h2>
+    ${isAdmin() ? '<button class="secondary" id="newAnn">+ Pengumuman</button>' : ''}</div>
+    ${announcements.length ? '<div class="content-grid">'+announcements.slice(0,3).map(announcementCard).join('')+'</div>'
+      : '<p class="empty panel">Belum ada pengumuman dari desa.</p>'}</section>`;
+  if (isAdmin()) {
+    box.querySelector('#counter').onclick = counter;
+    box.querySelector('#goQueue').onclick = () => showPage('layanan');
+    box.querySelector('#newAnn').onclick = () => announcementForm();
+  } else {
+    box.querySelector('#goLayanan').onclick = () => showPage('pengajuan');
+    box.querySelector('#goAnn').onclick = () => showPage('pengumuman');
+    for (const button of box.querySelectorAll('[data-go]')) {
+      button.onclick = () => showPage(button.dataset.go).catch(error => notify(error.message));
+    }
+  }
+  bindAnnouncementActions(box);
+  renderRows();
+}
+function bindAnnouncementActions(box) {
+  for (const button of box.querySelectorAll('[data-edit-ann]')) {
+    button.onclick = () => announcementForm(announcements.find(item => item.id === button.dataset.editAnn));
+  }
+  for (const button of box.querySelectorAll('[data-del-ann]')) {
+    button.onclick = async () => {
+      if (!confirm('Hapus pengumuman ini?')) return;
+      try { await api('announcements/'+button.dataset.delAnn+'/delete',{}); notify('Pengumuman dihapus.'); await showPage(page); }
+      catch (error) { notify(error.message); }
+    };
+  }
+}
+function announcementForm(item) {
+  openDialog(item ? 'Edit pengumuman' : 'Pengumuman baru', `<form>
+    <label>Judul<input name="title" maxlength="160" required value="${item ? escape(item.title) : ''}"></label>
+    <label>Kategori<select name="category">${announcementCategories.map(cat =>
+      '<option'+(item && item.category===cat ? ' selected' : '')+'>'+escape(cat)+'</option>').join('')}</select></label>
+    <label>Isi pengumuman<textarea name="body" maxlength="5000" required>${item ? escape(item.body) : ''}</textarea></label>
+    <label>Gambar (opsional)<input name="image" type="file" accept="image/*"><small>Gambar dikecilkan otomatis sebelum disimpan.</small></label>
+    ${item && item.image ? '<img class="form-preview" src="'+item.image+'" alt=""><label class="check"><input type="checkbox" name="removeImage"> Hapus gambar</label>' : ''}
+    <label class="check"><input type="checkbox" name="pinned" ${item && item.pinned ? 'checked' : ''}> Sematkan di atas</label>
+    <p class="error" role="alert"></p><button>${item ? 'Simpan perubahan' : 'Terbitkan pengumuman'}</button></form>`);
+  const form = dialog.querySelector('form');
+  bindForm(form, async (values, formElement) => {
+    const image = await compressImage(formElement.elements.image.files[0], 800, 0.82);
+    const payload = {title:values.title, category:values.category, body:values.body, pinned:values.pinned === 'on'};
+    if (image) payload.image = image;
+    else if (values.removeImage === 'on') payload.image = '';
+    await api(item ? 'announcements/'+item.id : 'announcements', payload);
+    dialog.close();
+    notify(item ? 'Pengumuman diperbarui.' : 'Pengumuman diterbitkan.');
+    await showPage(page);
+  });
+}
+async function pagePengumuman(box) {
+  announcements = await api('announcements');
+  box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Pengumuman</h1>
+    <p class="sub">Berita desa, himbauan, dan informasi penting dari pemerintah ${escape(profile.name)}.</p></div>
+    ${isAdmin() ? '<button id="newAnn">+ Pengumuman baru</button>' : ''}</div>
+    ${announcements.length ? '<div class="content-grid">'+announcements.map(announcementCard).join('')+'</div>'
+      : '<p class="empty panel">Belum ada pengumuman.</p>'}`;
+  if (isAdmin()) box.querySelector('#newAnn').onclick = () => announcementForm();
+  bindAnnouncementActions(box);
+}
+
+function servicesMarkup() {
+  return '<div class="services">'+services.map(service =>
+    `<button class="service" data-service="${service.id}"><span class="service-icon" aria-hidden="true">${icons[service.id]||''}</span><strong>${service.name}</strong><small>${service.description}</small><span class="arrow" aria-hidden="true">→</span></button>`).join('')+'</div>';
+}
+function bindServices(box) {
+  for (const button of box.querySelectorAll('[data-service]')) {
+    button.onclick = () => submission(null,button.dataset.service);
+  }
+}
+function pagePengajuan(box) {
+  box.innerHTML = `<h1 class="page-title">Pengajuan Surat</h1>
+    <p class="sub">Pilih jenis surat yang ingin Anda ajukan. Petugas desa akan memverifikasi pengajuan Anda.</p>
+    ${servicesMarkup()}
+    <section class="panel action-panel"><h2>Sudah mengajukan?</h2>
+    <p class="sub">Pantau hasil verifikasi petugas di tab Status Pengajuan.</p>
+    <div class="actions"><button class="secondary" id="goStatus">Lihat status pengajuan</button></div></section>`;
+  bindServices(box);
+  box.querySelector('#goStatus').onclick = () => showPage('status');
+}
+function queueToolbar() {
+  return `<div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="search" type="search" placeholder="Cari nama, layanan, atau keperluan…" aria-label="Cari pengajuan"></label>
+    <div class="chips" role="group" aria-label="Saring status">${[['all','Semua'],['pending','Menunggu'],['approved','Disetujui'],['rejected','Ditolak']].map(([value,label])=>'<button class="chip" data-filter="'+value+'" aria-pressed="'+(filter===value)+'">'+label+'</button>').join('')}</div></div>`;
+}
+function bindQueueToolbar(box) {
+  const search = box.querySelector('#search');
+  search.value = query;
+  search.oninput = () => { query = search.value.trim().toLowerCase(); renderRows(); };
+  for (const chip of box.querySelectorAll('[data-filter]')) chip.onclick = () => {
+    filter = chip.dataset.filter;
+    for (const other of box.querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other===chip));
+    renderRows();
+  };
+}
+function pageStatus(box) {
+  box.innerHTML = `<h1 class="page-title">Status Pengajuan</h1>${statsMarkup}
+    <section class="history" style="margin-top:0"><div class="section-heading"><h2>Pengajuan saya</h2><span class="count" id="count"></span></div>
+    ${queueToolbar()}<div id="requests" class="panel queue"></div></section>`;
+  bindQueueToolbar(box);
+  renderRows();
+}
+function pageLayanan(box) {
+  const toolbar = `<div class="toolbar"><label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input id="search" type="search" placeholder="Cari nama, layanan, atau keperluan…" aria-label="Cari pengajuan"></label>
+    <div class="chips" role="group" aria-label="Saring status">${[['all','Semua'],['pending','Menunggu'],['approved','Disetujui'],['rejected','Ditolak']].map(([value,label])=>'<button class="chip" data-filter="'+value+'" aria-pressed="'+(filter===value)+'">'+label+'</button>').join('')}</div></div>`;
+  box.innerHTML = `<h1 class="page-title">Layanan Surat</h1>${statsMarkup}
+    ${isAdmin() ? `<section class="panel action-panel"><h2>Pelayanan loket</h2>
+      <p class="sub">Buat pengajuan atas nama warga yang datang ke balai desa, atau daftarkan warga baru.</p>
+      <div class="actions"><button id="counter">Pengajuan loket</button><button id="register" class="secondary">Daftarkan warga</button></div></section>`
+    : `<section><h2>Layanan tersedia</h2><div class="services">${services.map(service =>
+        `<button class="service" data-service="${service.id}"><span class="service-icon" aria-hidden="true">${icons[service.id]||''}</span><strong>${service.name}</strong><small>${service.description}</small><span class="arrow" aria-hidden="true">→</span></button>`).join('')}</div></section>`}
+    <section class="history"><div class="section-heading"><h2>${isAdmin() ? 'Antrean pengajuan' : 'Pengajuan saya'}</h2><span class="count" id="count"></span></div>
+    ${toolbar}<div id="requests" class="panel queue"></div></section>`;
+  if (isAdmin()) {
+    box.querySelector('#counter').onclick = counter;
+    box.querySelector('#register').onclick = () => residentForm();
+  } else {
+    for (const button of box.querySelectorAll('[data-service]')) button.onclick = () => submission(null,button.dataset.service);
+  }
+  const search = box.querySelector('#search');
+  search.value = query;
+  search.oninput = () => { query = search.value.trim().toLowerCase(); renderRows(); };
+  for (const chip of box.querySelectorAll('[data-filter]')) chip.onclick = () => {
+    filter = chip.dataset.filter;
+    for (const other of box.querySelectorAll('[data-filter]')) other.setAttribute('aria-pressed', String(other===chip));
+    renderRows();
+  };
+  renderRows();
+}
+
+function kopMarkup() {
+  const lines = [
+    profile.regency ? 'PEMERINTAH '+profile.regency.toUpperCase() : '',
+    profile.district ? 'KECAMATAN '+profile.district.toUpperCase() : '',
+    'PEMERINTAH '+profile.name.toUpperCase()
+  ].filter(Boolean);
+  const contact = [profile.address, profile.phone ? 'Telp. '+profile.phone : '', profile.email].filter(Boolean).join(' · ');
+  return `<div class="letterhead kop">${profile.logo ? '<img class="kop-logo" src="'+profile.logo+'" alt="">' : ''}
+    <div>${lines.map((line,index) => '<div class="'+(index===lines.length-1 ? 'kop-name' : 'kop-line')+'">'+escape(line)+'</div>').join('')}
+    ${contact ? '<div class="kop-address">'+escape(contact)+'</div>' : ''}</div></div>`;
+}
+function pageProfil(box) {
+  box.innerHTML = `<h1 class="page-title">Profil Desa</h1>
+    <section class="panel profile-card">
+      ${profile.logo ? '<img class="profile-logo" src="'+profile.logo+'" alt="Logo '+escape(profile.name)+'">' : '<img class="profile-logo" src="/icon.png" alt="">'}
+      <div><h2>${escape(profile.name)}</h2>
+      <dl>
+        ${profile.district ? '<dt>Kecamatan</dt><dd>'+escape(profile.district)+'</dd>' : ''}
+        ${profile.regency ? '<dt>Kabupaten/Kota</dt><dd>'+escape(profile.regency)+'</dd>' : ''}
+        ${profile.address ? '<dt>Alamat</dt><dd>'+escape(profile.address)+'</dd>' : ''}
+        ${profile.phone ? '<dt>Telepon</dt><dd>'+escape(profile.phone)+'</dd>' : ''}
+        ${profile.email ? '<dt>Email</dt><dd>'+escape(profile.email)+'</dd>' : ''}
+        ${profile.headName ? '<dt>Kepala Desa</dt><dd>'+escape(profile.headName)+'</dd>' : ''}
+      </dl></div>
+    </section>
+    <section class="panel"><h2>Model kop surat</h2><p class="sub">Kop ini dipakai pada surat yang dicetak.</p>
+      <div class="sheet kop-preview">${kopMarkup()}<p class="number">Nomor 001/SKD/XII/2026</p></div></section>
+    ${isAdmin() ? `<section class="panel"><h2>Edit profil desa</h2>
+      <form id="profileForm">
+        <label>Logo desa<input name="logo" type="file" accept="image/*"><small>PNG transparan disarankan; dikecilkan otomatis.</small></label>
+        <div class="form-grid">
+        <label>Nama desa<input name="name" maxlength="120" required value="${escape(profile.name)}"></label>
+        <label>Kepala desa<input name="headName" maxlength="120" value="${escape(profile.headName)}"></label>
+        <label>Kecamatan<input name="district" maxlength="120" value="${escape(profile.district)}"></label>
+        <label>Kabupaten/Kota<input name="regency" maxlength="120" value="${escape(profile.regency)}"></label>
+        <label>Telepon<input name="phone" maxlength="40" value="${escape(profile.phone)}"></label>
+        <label>Email<input name="email" type="email" maxlength="120" value="${escape(profile.email)}"></label>
+        </div>
+        <label>Alamat kantor desa<textarea name="address" maxlength="300">${escape(profile.address)}</textarea></label>
+        <p class="error" role="alert"></p><button>Simpan profil</button></form></section>` : ''}`;
+  if (!isAdmin()) return;
+  bindForm(box.querySelector('#profileForm'), async (values, form) => {
+    const logo = await compressImage(form.elements.logo.files[0], 400, 0.9, true);
+    const payload = {name:values.name, headName:values.headName, district:values.district,
+      regency:values.regency, phone:values.phone, email:values.email, address:values.address};
+    if (logo) payload.logo = logo;
+    profile = await api('profile', payload);
+    renderShell();
+    await showPage('profil');
+    notify('Profil desa disimpan. Kop surat ikut diperbarui.');
+  });
+}
+
+async function pageWarga(box) {
+  const result = await api('residents');
+  residentsData = result.residents;
+  dusunList = result.dusun;
+  box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Data Warga Desa</h1>
+    <p class="sub" id="wargaCount"></p></div>
+    <button id="addResident">+ Tambah warga</button></div>
+    <div class="tabs" role="tablist" aria-label="Saring dusun" id="dusunTabs"></div>
+    <div class="toolbar warga-toolbar">
+      <label>RT<select id="filterRt" aria-label="Saring RT"></select></label>
+      <label>RW<select id="filterRw" aria-label="Saring RW"></select></label>
+      <label class="search"><input id="wargaSearch" type="search" placeholder="Cari nama / NIK…" aria-label="Cari warga"></label>
+    </div>
+    <div class="panel table-wrap"><table class="warga-table" id="wargaTable"></table></div>`;
+  box.querySelector('#addResident').onclick = () => residentForm();
+  const search = box.querySelector('#wargaSearch');
+  search.value = wargaView.q;
+  search.oninput = () => { wargaView.q = search.value; renderWargaTable(); };
+  box.querySelector('#filterRt').onchange = event => { wargaView.rt = event.target.value; renderWargaTable(); };
+  box.querySelector('#filterRw').onchange = event => { wargaView.rw = event.target.value; renderWargaTable(); };
+  renderWargaTable();
+}
+function renderWargaTable() {
+  const tabs = document.querySelector('#dusunTabs');
+  const table = document.querySelector('#wargaTable');
+  if (!tabs || !table) return;
+  tabs.innerHTML = [['all','Semua Dusun'], ...dusunList.map(name => [name,name])].map(([value,label]) =>
+    '<button class="tab" role="tab" data-dusun="'+escape(value)+'" aria-selected="'+(wargaView.dusun===value)+'">'+escape(label)+'</button>').join('')
+    + '<button class="tab add" id="addDusun">+ Dusun</button>';
+  for (const tab of tabs.querySelectorAll('[data-dusun]')) {
+    tab.onclick = () => { wargaView.dusun = tab.dataset.dusun; wargaView.rt=''; wargaView.rw=''; renderWargaTable(); };
+  }
+  tabs.querySelector('#addDusun').onclick = () => {
+    openDialog('Tambah dusun', `<form><label>Nama dusun<input name="name" maxlength="80" placeholder="mis. Dusun Krajan" required></label>
+      <p class="error" role="alert"></p><button>Tambah dusun</button></form>`);
+    bindForm(dialog.querySelector('form'), async values => {
+      const result = await api('dusun', values);
+      dusunList = result.dusun;
+      wargaView.dusun = values.name.trim();
+      dialog.close();
+      notify('Dusun ditambahkan.');
+      renderWargaTable();
+    });
+  };
+  const inDusun = residentsData.filter(item => wargaView.dusun === 'all' || item.dusun === wargaView.dusun);
+  const fillSelect = (selector, key, label) => {
+    const select = document.querySelector(selector);
+    const values = [...new Set(inDusun.map(item => item[key]).filter(Boolean))].sort();
+    select.innerHTML = '<option value="">Semua '+label+'</option>' +
+      values.map(value => '<option value="'+escape(value)+'"'+(wargaView[key]===value?' selected':'')+'>'+label+' '+escape(value)+'</option>').join('');
+  };
+  fillSelect('#filterRt','rt','RT');
+  fillSelect('#filterRw','rw','RW');
+  const rows = sortResidents(filterResidents(residentsData, wargaView), wargaView.sortKey, wargaView.sortDir);
+  document.querySelector('#wargaCount').textContent =
+    rows.length+' dari '+residentsData.length+' warga'+(wargaView.dusun==='all' ? '' : ' · '+wargaView.dusun);
+  const columns = [['photo','Foto'],['nik','NIK'],['name','Nama'],['ttl','TTL'],['gender','JK'],['rt','RT'],['rw','RW'],['dusun','Dusun']];
+  table.innerHTML = '<thead><tr>' + columns.map(([key,label]) => {
+      const active = wargaView.sortKey === key;
+      return '<th aria-sort="'+(active ? (wargaView.sortDir>0?'ascending':'descending') : 'none')+'">'
+        + '<button class="sort" data-sort="'+key+'" title="Urutkan menurut '+label+'">'+label
+        + '<span aria-hidden="true">'+(active ? (wargaView.sortDir>0?' ▲':' ▼') : ' ↕')+'</span></button></th>';
+    }).join('') + '<th><span class="sr-only">Aksi</span></th></tr></thead><tbody>'
+    + (rows.length ? rows.map(item => `<tr>
+        <td>${item.photo ? '<img class="resident-photo" src="'+item.photo+'" alt="">' : '<span class="avatar" aria-hidden="true">'+escape(initials(item.name))+'</span>'}</td>
+        <td class="mono">${escape(item.nik)}</td>
+        <td><strong>${escape(item.name)}</strong>${item.hasAccount ? '' : '<small class="muted"> · belum ada akun</small>'}</td>
+        <td>${escape([item.birthPlace, formatBirth(item.birthDate)].filter(Boolean).join(', ') || '—')}</td>
+        <td>${item.gender === 'Laki-laki' ? 'L' : item.gender === 'Perempuan' ? 'P' : '—'}</td>
+        <td>${escape(item.rt || '—')}</td><td>${escape(item.rw || '—')}</td>
+        <td>${escape(item.dusun || '—')}</td>
+        <td><button class="secondary" data-edit-resident="${item.nik}">Edit</button></td></tr>`).join('')
+      : '<tr><td colspan="9" class="empty">Tidak ada warga yang cocok dengan saringan ini.</td></tr>')
+    + '</tbody>';
+  for (const button of table.querySelectorAll('[data-sort]')) {
+    button.onclick = () => {
+      if (wargaView.sortKey === button.dataset.sort) wargaView.sortDir *= -1;
+      else { wargaView.sortKey = button.dataset.sort; wargaView.sortDir = 1; }
+      renderWargaTable();
+    };
+  }
+  for (const button of table.querySelectorAll('[data-edit-resident]')) {
+    button.onclick = () => residentForm(residentsData.find(item => item.nik === button.dataset.editResident));
+  }
+}
+function residentForm(item) {
+  openDialog(item ? 'Edit warga' : 'Tambah warga', `<form>
+    ${item && item.photo ? '<img class="form-preview round" src="'+item.photo+'" alt="">' : ''}
+    <label>Foto warga (opsional)<input name="photo" type="file" accept="image/*"><small>Dikecilkan otomatis.</small></label>
+    <div class="form-grid">
+    <label>NIK<input name="nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" required ${item?'disabled':''} value="${item?escape(item.nik):''}"></label>
+    <label>Nama lengkap<input name="name" maxlength="160" required value="${item?escape(item.name):''}"></label>
+    <label>Tempat lahir<input name="birthPlace" maxlength="80" value="${item?escape(item.birthPlace):''}"></label>
+    <label>Tanggal lahir<input name="birthDate" type="date" value="${item?escape(item.birthDate):''}"></label>
+    <label>Jenis kelamin<select name="gender"><option value="">—</option>
+      ${['Laki-laki','Perempuan'].map(value => '<option'+(item && item.gender===value?' selected':'')+'>'+value+'</option>').join('')}</select></label>
+    <label>Dusun<select name="dusun"><option value="">—</option>
+      ${dusunList.map(name => '<option'+(item && item.dusun===name?' selected':'')+'>'+escape(name)+'</option>').join('')}</select></label>
+    <label>RT<input name="rt" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rt):''}"></label>
+    <label>RW<input name="rw" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rw):''}"></label>
+    </div>
+    <label>Alamat<textarea name="address" maxlength="300" placeholder="Kosongkan untuk memakai dusun + RT/RW">${item?escape(item.address):''}</textarea></label>
+    <label>${item ? 'Atur ulang kata sandi akun (opsional)' : 'Kata sandi akun warga (opsional)'}<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
+    <small>${item ? 'Isi hanya bila warga lupa kata sandi.' : 'Isi agar warga bisa masuk aplikasi; kosongkan bila hanya data kependudukan.'}</small></label>
+    <p class="error" role="alert"></p><button>${item ? 'Simpan perubahan' : 'Tambah warga'}</button></form>`);
+  const form = dialog.querySelector('form');
+  bindForm(form, async (values, formElement) => {
+    const photo = await compressImage(formElement.elements.photo.files[0], 400, 0.82);
+    const payload = {nik:item ? item.nik : values.nik, name:values.name, birthPlace:values.birthPlace,
+      birthDate:values.birthDate, gender:values.gender, dusun:values.dusun, rt:values.rt, rw:values.rw,
+      address:values.address, password:values.password || undefined};
+    if (photo) payload.photo = photo;
+    await api(item ? 'residents/'+item.nik : 'residents', payload);
+    dialog.close();
+    notify(item ? 'Data warga diperbarui.' : 'Warga ditambahkan.');
+    if (page === 'warga') await showPage('warga');
+  });
+}
+
+async function pageKearifan(box) {
+  cultureItems = await api('culture');
+  box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Kearifan Lokal Desa</h1>
+    <p class="sub">Budaya, tradisi, dan potensi ${escape(profile.name)}.</p></div>
+    ${isAdmin() ? '<button id="newCulture">+ Tambah konten</button>' : ''}</div>
+    ${cultureItems.length ? '<div class="content-grid">'+cultureItems.map(item => `<article class="content-card">
+      ${item.image ? '<img src="'+item.image+'" alt="">' : ''}
+      <div class="content-body">${item.tag ? '<span class="badge">'+escape(item.tag)+'</span>' : ''}
+      <h3>${escape(item.title)}</h3><p>${escape(item.body)}</p>
+      ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-culture="'+item.id+'">Edit</button><button class="secondary danger" data-del-culture="'+item.id+'">Hapus</button></div>' : ''}
+      </div></article>`).join('')+'</div>'
+    : '<p class="empty panel">Belum ada konten kearifan lokal.</p>'}`;
+  if (isAdmin()) {
+    box.querySelector('#newCulture').onclick = () => cultureForm();
+    for (const button of box.querySelectorAll('[data-edit-culture]')) {
+      button.onclick = () => cultureForm(cultureItems.find(item => item.id === button.dataset.editCulture));
+    }
+    for (const button of box.querySelectorAll('[data-del-culture]')) {
+      button.onclick = async () => {
+        if (!confirm('Hapus konten ini?')) return;
+        try { await api('culture/'+button.dataset.delCulture+'/delete',{}); notify('Konten dihapus.'); await showPage('kearifan'); }
+        catch (error) { notify(error.message); }
+      };
+    }
+  }
+}
+function cultureForm(item) {
+  openDialog(item ? 'Edit kearifan lokal' : 'Kearifan lokal baru', `<form>
+    <label>Judul<input name="title" maxlength="160" required value="${item?escape(item.title):''}" placeholder="mis. Tradisi Bersih Desa"></label>
+    <label>Kategori / label<input name="tag" maxlength="60" value="${item?escape(item.tag):''}" placeholder="mis. Tradisi, Kuliner, Wisata, Kerajinan"></label>
+    <label>Tulisan<textarea name="body" maxlength="5000" required>${item?escape(item.body):''}</textarea></label>
+    <label>Gambar (opsional)<input name="image" type="file" accept="image/*"><small>Dikecilkan otomatis.</small></label>
+    ${item && item.image ? '<img class="form-preview" src="'+item.image+'" alt=""><label class="check"><input type="checkbox" name="removeImage"> Hapus gambar</label>' : ''}
+    <p class="error" role="alert"></p><button>${item ? 'Simpan perubahan' : 'Terbitkan'}</button></form>`);
+  const form = dialog.querySelector('form');
+  bindForm(form, async (values, formElement) => {
+    const image = await compressImage(formElement.elements.image.files[0], 800, 0.82);
+    const payload = {title:values.title, tag:values.tag, body:values.body};
+    if (image) payload.image = image;
+    else if (values.removeImage === 'on') payload.image = '';
+    await api(item ? 'culture/'+item.id : 'culture', payload);
+    dialog.close();
+    notify(item ? 'Konten diperbarui.' : 'Konten diterbitkan.');
+    await showPage('kearifan');
+  });
+}
+
+function numberExample(format) {
+  const roman = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII'];
+  const now = new Date();
+  return String(format || '')
+    .replaceAll('{urut}','001').replaceAll('{kode}','SKD')
+    .replaceAll('{bulanRomawi}',roman[now.getMonth()])
+    .replaceAll('{bulan}',String(now.getMonth()+1).padStart(2,'0'))
+    .replaceAll('{tahun}',String(now.getFullYear()));
+}
+function pagePengaturan(box) {
+  box.innerHTML = `<h1 class="page-title">Pengaturan</h1>
+    ${!isAdmin() && ownResident ? `<section class="panel"><h2>Data saya</h2><dl>
+      <dt>Nama</dt><dd>${escape(ownResident.name)}</dd>
+      <dt>NIK</dt><dd>${escape(ownResident.nik)}</dd>
+      ${ownResident.birthPlace || ownResident.birthDate ? '<dt>TTL</dt><dd>'+escape([ownResident.birthPlace,formatBirth(ownResident.birthDate)].filter(Boolean).join(', '))+'</dd>' : ''}
+      <dt>Alamat</dt><dd>${escape(ownResident.address)}</dd></dl>
+      <p class="sub">Data kependudukan hanya dapat diubah petugas desa.</p></section>` : ''}
+    <section class="panel"><h2>Ganti kata sandi</h2>
+      <form id="passwordForm">
+        <label>Kata sandi saat ini<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+        <label>Kata sandi baru<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><small>Minimal 8 karakter.</small></label>
+        <label>Ulangi kata sandi baru<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <p class="error" role="alert"></p><button>Ganti kata sandi</button></form></section>
+    ${isAdmin() ? `<section class="panel"><h2>Format nomor surat</h2>
+      <form id="settingsForm">
+        <label>Format<input name="numberFormat" maxlength="80" required value="${escape(settings ? settings.numberFormat : '')}">
+        <small>Penanda: {urut} nomor urut, {kode} kode layanan (SKD/SKU/SKP), {bulanRomawi}, {bulan}, {tahun}.</small></label>
+        <p class="sub">Contoh hasil: <strong id="numberExample">${escape(numberExample(settings && settings.numberFormat))}</strong></p>
+        <p class="error" role="alert"></p><button>Simpan format</button></form></section>` : ''}`;
+  bindForm(box.querySelector('#passwordForm'), async values => {
+    if (values.newPassword !== values.repeatPassword) throw new Error('Kata sandi baru dan ulangannya tidak sama.');
+    await api('password', {currentPassword:values.currentPassword, newPassword:values.newPassword});
+    box.querySelector('#passwordForm').reset();
+    notify('Kata sandi berhasil diganti.');
+  });
+  if (isAdmin()) {
+    const form = box.querySelector('#settingsForm');
+    form.elements.numberFormat.oninput = event => {
+      box.querySelector('#numberExample').textContent = numberExample(event.target.value);
+    };
+    bindForm(form, async values => {
+      settings = await api('settings', values);
+      notify('Format nomor surat disimpan.');
+    });
+  }
+}
+
 async function refresh() {
   const currentUser = user;
   try {
     const items = await api('requests');
     if (currentUser !== user) return;
-    const box = document.querySelector('#requests');
-    if (!box) return;
-    const admin = user.role === 'admin';
-    const count = document.querySelector('#count');
-    if (count) count.textContent = items.filter(item => item.status === 'pending').length+' menunggu';
-    if (admin && known) for (const item of items) {
+    if (isAdmin() && known) for (const item of items) {
       if (!known.has(item.id) && item.status === 'pending' && item.source !== 'Loket') notify(item.resident.name+' mengajukan '+serviceFor(item.service).name,item);
     }
     known = new Set(items.map(item => item.id));
@@ -140,30 +667,29 @@ async function refresh() {
       const message = document.createElement('p');
       message.className = 'connection';
       message.textContent = 'Koneksi ke server terputus. Mencoba menyambung kembali…';
-      app.prepend(message);
+      document.querySelector('#page')?.prepend(message);
     }
     return;
   }
   document.querySelector('.connection')?.remove();
 }
-
 function renderRows() {
-  const box = document.querySelector('#requests');
-  if (!box || !user) return;
-  const admin = user.role === 'admin';
+  if (!user) return;
   const stats = document.querySelector('#stats');
   if (stats) {
     const count = status => allItems.filter(item => item.status===status).length;
-    const cards = [['total',allItems.length,admin?'Total pengajuan':'Pengajuan saya'],['pending',count('pending'),'Menunggu verifikasi'],['approved',count('approved'),'Disetujui'],['rejected',count('rejected'),'Ditolak']];
+    const cards = [['total',allItems.length,isAdmin()?'Total pengajuan':'Pengajuan saya'],['pending',count('pending'),'Menunggu verifikasi'],['approved',count('approved'),'Disetujui'],['rejected',count('rejected'),'Ditolak']];
     const html = cards.map(([kind,value,label])=>'<div class="stat"><b>'+value+'</b><span><i class="dot '+kind+'"></i>'+label+'</span></div>').join('');
     if (stats.dataset.html !== html) { stats.innerHTML = html; stats.dataset.html = html; }
   }
+  const box = document.querySelector('#requests');
+  if (!box) return;
   const items = allItems.filter(item => (filter==='all' || item.status===filter) &&
     (!query || [item.resident.name,serviceFor(item.service).name,item.purpose,item.business].join(' ').toLowerCase().includes(query)));
   const count = document.querySelector('#count');
   if (count) count.textContent = items.length+' dari '+allItems.length+' pengajuan';
   const emptyIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg>';
-  const rows = items.length ? items.map(item => `<div class="row"><div class="who"><span class="avatar" aria-hidden="true">${escape(initials(item.resident.name))}</span><div><strong>${escape(serviceFor(item.service).name)}</strong><small>${admin ? escape(item.resident.name)+' · '+escape(item.source)+' · ' : ''}${escape(item.purpose)} · ${relative(item.created)}</small></div></div>
+  const rows = items.length ? items.map(item => `<div class="row"><div class="who"><span class="avatar" aria-hidden="true">${escape(initials(item.resident.name))}</span><div><strong>${escape(serviceFor(item.service).name)}</strong><small>${isAdmin() ? escape(item.resident.name)+' · '+escape(item.source)+' · ' : ''}${escape(item.purpose)} · ${relative(item.created)}</small></div></div>
   <span class="status ${item.status}">${titles[item.status]}</span><button class="secondary" data-id="${item.id}">Lihat</button></div>`).join('')
   : '<p class="empty">'+emptyIcon+(allItems.length ? 'Tidak ada pengajuan yang cocok dengan saringan ini.' : 'Belum ada pengajuan. Pengajuan pertama akan muncul di sini.')+'</p>';
   if (box.dataset.rows !== rows) {
@@ -172,17 +698,10 @@ function renderRows() {
     for (const button of box.querySelectorAll('[data-id]')) button.onclick = () => openRequest(button.dataset.id);
   }
 }
-function register() {
-  openDialog('Daftarkan warga',`<form><label>NIK<input name="nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" required></label><label>Nama lengkap<input name="name" maxlength="160" required></label>
-  <label>Alamat<textarea name="address" maxlength="160" required></textarea></label><label>Kata sandi untuk warga<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
-  <p class="error" role="alert"></p><button>Daftarkan</button></form>`);
-  bindForm(dialog.querySelector('form'),async values => { await api('residents',values); dialog.close(); notify('Akun warga berhasil dibuat.'); });
-}
 function counter() {
-  openDialog('Pengajuan loket',`<form><p>Gunakan alat pemindai yang mengisi NIK ke kolom ini, atau masukkan NIK secara manual untuk uji coba.</p>
+  openDialog('Pengajuan loket',`<form><p>Masukkan NIK warga yang datang ke loket (dapat memakai pemindai yang mengisi kolom ini).</p>
   <label>NIK warga<input name="nik" inputmode="numeric" pattern="[0-9]{16}" maxlength="16" required></label>
-  <p class="error" role="alert"></p><div class="actions"><button>Cari warga</button><button type="button" class="secondary" id="demoNik">Isi NIK contoh</button></div></form>`);
-  dialog.querySelector('#demoNik').onclick = () => { dialog.querySelector('[name=nik]').value = '0000000000000001'; };
+  <p class="error" role="alert"></p><button>Cari warga</button></form>`);
   bindForm(dialog.querySelector('form'),async values => submission(await api('lookup',values)));
 }
 function submission(resident, initial) {
@@ -216,14 +735,13 @@ async function openRequest(id) {
   try {
     const item = (await api('requests')).find(request => request.id === id);
     if (!item) return notify('Pengajuan tidak ditemukan.');
-    const admin = user.role === 'admin';
     const service = serviceFor(item.service);
     const entries = [['Status',titles[item.status]],['Nama',item.resident.name],['NIK',item.resident.nik],['Alamat',item.resident.address],['Keperluan',item.purpose],['Nama usaha',item.business],['Catatan',item.note],['Masuk melalui',item.source],['Nomor surat',item.number],['Alasan penolakan',item.reason]];
     const steps = [['Diajukan','done'],['Verifikasi petugas',item.status==='pending'?'now':'done'],[item.status==='rejected'?'Ditolak':'Surat terbit',item.status==='approved'?'done':item.status==='rejected'?'bad':'']];
     openDialog(service.name,`<div class="timeline">${steps.map(([label,state])=>'<div class="step '+state+'">'+label+'</div>').join('')}</div><dl>${entries.filter(([,value]) => value).map(([label,value]) => '<dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>').join('')}</dl>
-    ${admin && item.status === 'pending' ? `<form><label>Hasil verifikasi<select name="status"><option value="approved">Setujui</option><option value="rejected">Tolak</option></select></label>
+    ${isAdmin() && item.status === 'pending' ? `<form><label>Hasil verifikasi<select name="status"><option value="approved">Setujui</option><option value="rejected">Tolak</option></select></label>
     <label id="reason" hidden>Alasan penolakan<textarea name="reason" maxlength="500"></textarea></label><p class="error" role="alert"></p><button>Simpan verifikasi</button></form>` : ''}
-    ${admin && item.status === 'approved' ? '<button id="preview">Pratinjau surat</button>' : ''}`);
+    ${isAdmin() && item.status === 'approved' ? '<button id="preview">Pratinjau surat</button>' : ''}`);
     const form = dialog.querySelector('form');
     if (form) {
       form.elements.status.onchange = () => {
@@ -248,11 +766,11 @@ function previewLetter(item,service) {
     usaha:'Berdasarkan verifikasi petugas desa, warga dengan identitas tersebut menjalankan usaha sebagaimana tercantum di atas.',
     pengantar:'Pemerintah desa memberikan surat pengantar kepada warga tersebut untuk keperluan yang tercantum di atas.'
   };
-  const markup = `<article class="sheet"><div class="letterhead"><strong>PEMERINTAH DESA CONTOH</strong><br>KANTOR PELAYANAN DESA</div>
-  <p class="draft">CONTOH UJI COBA</p><h2>${escape(service.name.toUpperCase())}</h2><p class="number">Nomor ${escape(item.number)}</p>
-  <p>Pemerintah Desa Contoh menerangkan bahwa:</p><dl>${details.map(([label,value]) => '<dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>').join('')}</dl>
+  const markup = `<article class="sheet">${kopMarkup()}
+  <h2>${escape(service.name.toUpperCase())}</h2><p class="number">Nomor ${escape(item.number)}</p>
+  <p>Pemerintah ${escape(profile.name)} menerangkan bahwa:</p><dl>${details.map(([label,value]) => '<dt>'+escape(label)+'</dt><dd>'+escape(value)+'</dd>').join('')}</dl>
   <p>${paragraph[service.id]}</p><p>Demikian surat ini dibuat untuk dipergunakan sesuai keperluannya.</p>
-  <div class="signature">Desa Contoh, ${formatDate(item.reviewed)}<br>Kepala Desa<div class="signature-space"></div>(Nama Kepala Desa)</div></article>`;
+  <div class="signature">${escape(profile.name)}, ${formatDate(item.reviewed)}<br>Kepala ${escape(profile.name)}<div class="signature-space"></div>(${escape(profile.headName || 'Nama Kepala Desa')})</div></article>`;
   letter.innerHTML = markup;
   openDialog('Pratinjau surat','<div class="actions"><button id="print">Cetak / Simpan PDF</button><button class="secondary" id="back">Kembali</button></div>'+markup);
   dialog.querySelector('#print').onclick = () => window.print();
@@ -262,6 +780,10 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 let installPrompt;
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
+  // Notif pasang aplikasi hanya untuk HP/tablet sentuh, bukan PC/laptop.
+  const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  const isSmallScreen = window.matchMedia('(max-width: 960px)').matches;
+  if (!isTouchDevice || !isSmallScreen) return;
   installPrompt = event;
   const bar = document.createElement('div');
   bar.className = 'toast';
@@ -275,7 +797,7 @@ window.addEventListener('beforeinstallprompt', event => {
   bar.append(yes,no);
   alerts.append(bar);
 });
-dashboard().catch(error => {
+startApp().catch(error => {
   login();
   if (error.status !== 401) notify('Server belum dapat dijangkau.');
 });
