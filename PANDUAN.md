@@ -7,7 +7,7 @@ Prototipe Windows untuk menguji pengajuan surat dari warga dan loket. Gunakan da
 1. Ekstrak ZIP, lalu klik dua kali **Mulai.cmd**. Biarkan jendela server terbuka. Peluncur memakai Node.js dari PATH atau runtime Codex yang tersedia di komputer ini. Di komputer lain gunakan Node.js 22 atau lebih baru.
 2. Buka http://localhost:8787 di browser.
 3. Masuk sebagai petugas di jendela biasa. Buka jendela InPrivate/Incognito atau profil browser lain untuk akun warga, agar sesi keduanya terpisah.
-4. Di halaman masuk, klik **Isi akun petugas** atau **Isi akun warga**, lalu klik **Masuk**.
+4. Di halaman masuk, ketik NIK/akun dan kata sandi secara manual, lalu klik **Masuk**. (Tombol pengisi akun demo sudah dihapus demi keamanan; segera ganti kata sandi demo lewat menu **Pengaturan**.)
 
 | Akun | NIK / ID | Kata sandi |
 | --- | --- | --- |
@@ -46,3 +46,45 @@ Pratinjau surat memakai tiga format contoh A4. Templat resmi dan pemetaan posisi
 - Halaman masuk: daftar keunggulan layanan dan tombol lihat/sembunyikan kata sandi.
 - Keamanan: percobaan masuk gagal dibatasi 10 kali per 10 menit per akun; endpoint `GET /api/health` untuk cek server hidup.
 - Semua fitur lama tetap sama: pengajuan warga, loket, daftar warga, verifikasi, pratinjau dan cetak surat A4.
+
+
+## Pembaruan dua panel + menu desa (v3)
+
+Tampilan kini dua panel: menu navigasi di kiri dan halaman di kanan. Di HP,
+warga memakai 3 tab bawah — **Berita Desa** (pengumuman + dashboard),
+**Pengajuan** (tombol tengah menonjol untuk mengajukan surat), dan
+**Status Pengajuan** — sedangkan petugas membuka menu lewat tombol **Menu**
+(drawer geser).
+
+- **Dashboard** — ringkasan pengajuan dan pengumuman terbaru.
+- **Layanan Surat** — ajukan surat (warga), pengajuan loket, antrean,
+  verifikasi, dan cetak surat (petugas), sama seperti sebelumnya.
+- **Profil Desa** — logo, nama, kecamatan/kabupaten, alamat, telepon, email,
+  dan nama kepala desa. Petugas mengeditnya di halaman yang sama; kop surat
+  cetak otomatis memakai profil ini. Isi nama desa asli di sini agar kop tidak
+  lagi bertuliskan Desa Contoh.
+- **Pengumuman** — petugas menerbitkan berita desa, himbauan, informasi
+  penting, atau pengumuman, boleh dengan gambar dan disematkan di atas.
+  Pengumuman langsung muncul di dashboard/Berita Desa warga. Bisa edit/hapus.
+- **Data Warga Desa** (khusus petugas) — tabel foto, NIK, nama, TTL, jenis
+  kelamin, RT, RW, dusun. Klik judul kolom untuk mengurutkan naik/turun.
+  Tab di atas menyaring per dusun, tombol **+ Dusun** menambah dusun baru,
+  dan pilihan RT/RW di bawahnya menyaring lebih sempit. Tambah/edit warga
+  termasuk foto (dikecilkan otomatis) dan kata sandi akun bila warga perlu
+  bisa masuk aplikasi. Warga tidak dapat melihat data warga lain.
+- **Kearifan Lokal Desa** — petugas mengelola tulisan + gambar budaya,
+  tradisi, dan potensi desa; warga membacanya.
+- **Pengaturan** — ganti kata sandi akun sendiri. Petugas juga mengatur
+  format nomor surat, misalnya `{urut}/{kode}/{bulanRomawi}/{tahun}`
+  menghasilkan `001/SKD/XII/2026` (kode: SKD domisili, SKU usaha, SKP
+  pengantar). Nomor lama tetap utuh dan ikut terhitung urutannya.
+- **Pembaruan aplikasi Android** — aplikasi warga memeriksa
+  `GET /api/app-version`; bila `versionCode` di server lebih besar, aplikasi
+  mengunduh APK dari `/layanan-desa-warga.apk`. Setiap merilis APK baru:
+  taruh berkasnya sebagai `public/layanan-desa-warga.apk`, naikkan
+  `versionCode`/`versionName` di `server.mjs`, lalu deploy ulang.
+
+Catatan: gambar (logo, foto warga, gambar pengumuman/kearifan) dikecilkan di
+browser lalu disimpan sebagai base64 di database. Jaga jumlah dan ukuran
+gambar tetap wajar agar database tidak membengkak; foto warga tidak disalin
+ke tiap pengajuan surat.
