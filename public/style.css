@@ -397,7 +397,9 @@ button.sort:hover{background:none;filter:none;transform:none;color:var(--leaf)}
 /* ===== HP: simpel, modern, tab bawah freeze ===== */
 @media(max-width:960px){
   /* HP: Keluar lewat Pengaturan; ikon Pengaturan paling kanan */
-  .header-settings{display:inline-grid;order:99}
+  .header-settings{display:inline-grid;order:99;position:relative;z-index:30;pointer-events:auto;touch-action:manipulation;flex:none}
+  #identity{margin-left:auto;flex:none}
+  .brand{min-width:0;overflow:hidden}
   #identity #logout{display:none}
   /* 3 tab warga freeze: menempel di bawah, tidak ikut bergeser */
   .bottom-tabs{position:fixed!important;left:0;right:0;bottom:0;top:auto;z-index:60;

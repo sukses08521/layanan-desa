@@ -292,7 +292,10 @@ async function startApp() {
     try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
   };
   const headerSettings = document.querySelector('#headerSettings');
-  if (headerSettings) headerSettings.onclick = () => { closeNotifPanel(); showPage('pengaturan').catch(error => notify(error.message)); };
+  if (headerSettings) headerSettings.onclick = event => {
+    event.preventDefault(); event.stopPropagation();
+    closeNotifPanel(); showPage('pengaturan').catch(error => notify(error.message));
+  };
   document.querySelector('#notifBell').onclick = async event => {
     event.stopPropagation();
     const panel = document.querySelector('#notifPanel');
@@ -1028,6 +1031,13 @@ window.addEventListener('beforeinstallprompt', event => {
 });
 document.addEventListener('click', () => closeNotifPanel());
 document.addEventListener('keydown', event => { if (event.key === 'Escape') closeNotifPanel(); });
+document.addEventListener('click', event => {
+  if (event.target.closest('#headerSettings')) {
+    event.preventDefault();
+    closeNotifPanel();
+    showPage('pengaturan').catch(error => notify(error.message));
+  }
+});
 startApp().catch(error => {
   login();
   if (error.status !== 401) notify('Server belum dapat dijangkau.');
