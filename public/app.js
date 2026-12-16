@@ -824,11 +824,17 @@ async function pageBantuan(box) {
   }
   box.innerHTML = `<div class="section-heading"><div><h1 class="page-title">Bantuan</h1>
     <p class="sub">${isAdmin() ? 'Kelola jenis bantuan, daftar penerima, info pengambilan, dan antrian online.'
-      : 'Info bantuan Anda, tanggal pengambilan, dan nomor antrian online.'}</p></div></div>
+      : 'Info bantuan Anda, tanggal pengambilan, dan nomor antrian online.'}</p></div>
+    ${isAdmin() ? '<div class="actions"><button type="button" id="openMonitoring">Layar Monitoring</button></div>' : ''}</div>
     <div class="tabs" role="tablist" aria-label="Jenis bantuan" id="bantuanTabs"></div>
     <div class="toolbar"><label class="search"><input id="bantuanSearch" type="search"
       placeholder="Cari penerima / nomor antrian…" aria-label="Cari penerima bantuan"></label></div>
     <div id="bantuanBody"></div>`;
+  const monitoring = box.querySelector('#openMonitoring');
+  if (monitoring) monitoring.onclick = () => {
+    const typeId = bantuanView.type !== 'all' ? bantuanView.type : bantuanData.types[0]?.id;
+    window.open('/monitoring'+(typeId ? '?typeId='+encodeURIComponent(typeId) : ''),'_blank','noopener');
+  };
   const search = box.querySelector('#bantuanSearch');
   search.value = bantuanView.q;
   search.oninput = () => { bantuanView.q = search.value; renderBantuanBody(); };
@@ -890,7 +896,8 @@ function bantuanTypeSection(type) {
     : '<tr><td colspan="5" class="empty">Belum ada antrian pada periode ini.</td></tr>';
   return `<section class="panel bantuan-section">
     <div class="section-heading"><h2>${escape(type.name)}</h2>
-      ${isAdmin() ? '<div class="actions"><button class="secondary" data-edit-type="'+type.id+'">Edit info & antrian</button>'
+      ${isAdmin() ? '<div class="actions"><button class="secondary" data-monitoring-type="'+type.id+'">Layar Monitoring</button>'
+        + '<button class="secondary" data-edit-type="'+type.id+'">Edit info & antrian</button>'
         + '<button class="secondary" data-add-recipient="'+type.id+'">+ Penerima</button>'
         + '<button class="secondary danger" data-del-type="'+type.id+'">Hapus bantuan</button></div>' : ''}
     </div>
@@ -927,6 +934,9 @@ function bantuanTypeSection(type) {
 }
 function bindBantuanActions(body) {
   const reload = async message => { notify(message); await showPage('bantuan'); };
+  for (const button of body.querySelectorAll('[data-monitoring-type]')) {
+    button.onclick = () => window.open('/monitoring?typeId='+encodeURIComponent(button.dataset.monitoringType),'_blank','noopener');
+  }
   for (const button of body.querySelectorAll('[data-edit-type]')) {
     button.onclick = () => bantuanTypeForm(bantuanData.types.find(item => item.id === button.dataset.editType));
   }

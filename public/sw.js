@@ -1,4 +1,4 @@
-const CACHE = 'layanan-desa-v13';
+const CACHE = 'layanan-desa-v14';
 const ASSETS = ['/', '/style.css', '/app.js', '/manifest.json', '/icon-192.png', '/icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -8,7 +8,7 @@ self.addEventListener('activate', event => {
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
-  if (url.pathname.startsWith('/api/')) return; // data selalu dari server
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/monitoring')) return; // data + layar monitoring selalu dari server
   if (event.request.mode === 'navigate') {
     event.respondWith(fetch(event.request).catch(() => caches.match('/')));
     return;
