@@ -406,7 +406,10 @@ async function pageDashboard(box) {
   recomputeNotifications();
   if (!isAdmin()) {
     const terbaru = [...announcements].sort((a,b) => new Date(b.created) - new Date(a.created));
-    box.innerHTML = `<h1 class="page-title">${escape(user.name)}</h1>
+    box.innerHTML = `<div class="dashboard-name">${ownResident && ownResident.photo
+      ? '<img class="dashboard-photo" src="'+ownResident.photo+'" alt="Foto '+escape(user.name)+'">'
+      : '<span class="dashboard-photo avatar" aria-hidden="true">'+escape(initials(user.name))+'</span>'}
+      <h1 class="page-title">${escape(user.name)}</h1></div>
       <section><div class="section-heading"><h2>Pengumuman desa</h2></div>
       ${terbaru.length ? '<div class="content-grid">'+terbaru.map(announcementCard).join('')+'</div>'
         : '<p class="empty panel">Belum ada pengumuman dari desa.</p>'}</section>`;

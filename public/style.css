@@ -438,3 +438,8 @@ button.sort:hover{background:none;filter:none;transform:none;color:var(--leaf)}
   .row{padding:13px 12px}
   dialog{padding:20px;border-radius:20px}
 }
+
+.dashboard-name{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+.dashboard-name .page-title{margin:0}
+.dashboard-photo{width:58px;height:58px;border-radius:50%;object-fit:cover;flex:none;
+  border:3px solid #fff;box-shadow:var(--shadow);font-size:1.05rem}
