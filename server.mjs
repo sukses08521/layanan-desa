@@ -397,6 +397,13 @@ async function handler(req,res) {
       return res.end(readFileSync(new URL('./public/'+file,import.meta.url)));
     }
     if (method === 'POST' && req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) problem(403,'Asal permintaan tidak diizinkan.');
+    /* Serverless: tiap instance menyimpan salinan data di memori yang bisa
+       basi. Muat ulang state terbaru dari Supabase sebelum melayani API agar
+       instance lama tidak menimpa data yang baru ditulis instance lain. */
+    if (remote && (path.startsWith('/api/') || Object.hasOwn(monitoringFiles,path))) {
+      const fresh = await remoteLoad();
+      if (fresh) data = normalize(fresh);
+    }
     const token = req.headers.cookie?.match(/(?:^|; )sid=([A-Za-z0-9_.-]+)/)?.[1];
     const user = readSession(token);
     const cookie = 'Path=/; HttpOnly; SameSite=Strict' + (req.socket?.encrypted ? '; Secure' : '');
