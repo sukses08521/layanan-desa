@@ -473,3 +473,29 @@ button.sort:hover{background:none;filter:none;transform:none;color:var(--leaf)}
   .bottom-tabs.has-bantuan .bottom-tab{font-size:.66rem;padding-inline:2px}
   .queue-card strong{font-size:3.6rem}
 }
+
+/* ===== Statistik Desa: grafik batang, peta tematik, kuesioner ===== */
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(340px,100%),1fr));gap:16px;margin:16px 0}
+.stat-panel{margin:16px 0}
+.stat-grid .stat-panel{margin:0}
+.stat-panel h3{margin:18px 0 8px}
+.bar-chart{display:grid;gap:8px;margin-top:10px}
+.bar-row{display:grid;grid-template-columns:minmax(110px,34%) 1fr auto;align-items:center;gap:10px;font-size:.92rem}
+.bar-label{overflow-wrap:anywhere}
+.bar-track{display:block;height:16px;border-radius:999px;background:var(--green-soft,#e3f2e7);overflow:hidden}
+.bar-fill{display:block;height:100%;min-width:2px;border-radius:999px;
+  background:linear-gradient(90deg,var(--green-2,#1b6b4a),var(--lime,#a3e635))}
+.bar-value{white-space:nowrap;color:var(--green)}
+.stat-map{display:block;width:100%;height:auto;border-radius:16px}
+.stat-map-bg{fill:var(--green-soft,#e3f2e7)}
+.stat-map-point{fill:var(--green-2,#1b6b4a);fill-opacity:.72;stroke:var(--lime,#a3e635);stroke-width:2}
+.stat-map-label{font-size:14px;font-weight:700;fill:var(--ink,#17352a)}
+.stat-map-axis{font-size:12px;fill:var(--muted,#5c7268)}
+.dusun-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:10px}
+.dusun-card{display:grid;gap:2px;padding:14px;border-radius:16px;background:var(--green-soft,#e3f2e7)}
+.dusun-card span{color:var(--muted,#5c7268);font-size:.9rem}
+.survey-block{border:1px solid var(--line,#d8e6dc);border-radius:16px;padding:14px;margin:0 0 14px}
+.survey-block legend{font-weight:800;color:var(--green);padding:0 6px}
+@media(max-width:640px){
+  .bar-row{grid-template-columns:minmax(88px,38%) 1fr auto;font-size:.86rem}
+}

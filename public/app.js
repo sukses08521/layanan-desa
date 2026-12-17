@@ -8,6 +8,8 @@ let user, services, profile, settings, dusunList=[], ownResident, announcementCa
 let timer, known, allItems=[], filter='all', query='', page='dashboard';
 let announcements=[], cultureItems=[], residentsData=[];
 let bantuanAccess=false, bantuanData=null;
+let statData=null;
+const statView = {topicId:''};
 const bantuanView = {type:'all', q:''};
 let notifications=[], appVersionInfo=null, notifReadIds=new Set();
 const wargaView = {dusun:'all', rt:'', rw:'', q:'', sortKey:'name', sortDir:1};
@@ -22,6 +24,7 @@ const navIcons={
  pengumuman:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-7v16L3 13v-2zM11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',
  warga:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 5.2a3.5 3.5 0 0 1 0 5.6M17.8 15.3c2 .6 3.3 2.2 3.7 4.7"/></svg>',
  kearifan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21c-4 0-7-3-7-7V5c4 0 7 3 7 7 0-4 3-7 7-7v9c0 4-3 7-7 7zM12 21v-9"/></svg>',
+ statistik:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>',
  bantuan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7.5-4.6-9.7-9A5.4 5.4 0 0 1 12 6.2 5.4 5.4 0 0 1 21.7 12C19.5 16.4 12 21 12 21z"/></svg>',
  pengaturan:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2z"/></svg>'};
 const initials=name=>String(name||'?').split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
@@ -44,7 +47,7 @@ function filterResidents(list, view) {
     (view.dusun === 'all' || item.dusun === view.dusun) &&
     (!view.rt || item.rt === view.rt) &&
     (!view.rw || item.rw === view.rw) &&
-    (!q || [item.name,item.nik,item.dusun,item.birthPlace].join(' ').toLowerCase().includes(q)));
+    (!q || [item.name,item.nik,item.dusun,item.birthPlace,item.job,item.education].join(' ').toLowerCase().includes(q)));
 }
 function sortResidents(list, key, dir) {
   const value = item => {
@@ -308,7 +311,7 @@ function login() {
   document.querySelectorAll('body > .bottom-tabs').forEach(el => el.remove());
   clearInterval(timer);
   user = undefined;
-  bantuanAccess = false; bantuanData = null;
+  bantuanAccess = false; bantuanData = null; statData = null; surveyData = null;
   notifications = []; appVersionInfo = null; notifReadIds = new Set();
   identity.textContent = '';
   alerts.replaceChildren();
@@ -370,7 +373,7 @@ async function startApp() {
 function navItems() {
   const items = [
     ['dashboard','Dashboard'],['layanan','Layanan Surat'],['profil','Profil Desa'],
-    ['pengumuman','Pengumuman']];
+    ['pengumuman','Pengumuman'],['statistik','Statistik Desa']];
   if (isAdmin() || bantuanAccess) items.push(['bantuan','Bantuan']);
   if (isAdmin()) items.push(['warga','Data Warga Desa']);
   items.push(['kearifan','Kearifan Lokal Desa'],['pengaturan','Pengaturan']);
@@ -444,6 +447,7 @@ async function showPage(next) {
   else if (page === 'layanan') pageLayanan(box);
   else if (page === 'profil') pageProfil(box);
   else if (page === 'pengumuman') await pagePengumuman(box);
+  else if (page === 'statistik') await pageStatistik(box);
   else if (page === 'bantuan') await pageBantuan(box);
   else if (page === 'warga') await pageWarga(box);
   else if (page === 'kearifan') await pageKearifan(box);
@@ -757,7 +761,7 @@ function renderWargaTable() {
   const rows = sortResidents(filterResidents(residentsData, wargaView), wargaView.sortKey, wargaView.sortDir);
   document.querySelector('#wargaCount').textContent =
     rows.length+' dari '+residentsData.length+' warga'+(wargaView.dusun==='all' ? '' : ' · '+wargaView.dusun);
-  const columns = [['photo','Foto'],['nik','NIK'],['name','Nama'],['ttl','TTL'],['gender','JK'],['rt','RT'],['rw','RW'],['dusun','Dusun']];
+  const columns = [['photo','Foto'],['nik','NIK'],['name','Nama'],['ttl','TTL'],['gender','JK'],['rt','RT'],['rw','RW'],['dusun','Dusun'],['job','Pekerjaan'],['education','Pendidikan']];
   table.innerHTML = '<thead><tr>' + columns.map(([key,label]) => {
       const active = wargaView.sortKey === key;
       return '<th aria-sort="'+(active ? (wargaView.sortDir>0?'ascending':'descending') : 'none')+'">'
@@ -772,8 +776,9 @@ function renderWargaTable() {
         <td>${item.gender === 'Laki-laki' ? 'L' : item.gender === 'Perempuan' ? 'P' : '—'}</td>
         <td>${escape(item.rt || '—')}</td><td>${escape(item.rw || '—')}</td>
         <td>${escape(item.dusun || '—')}</td>
+        <td>${escape(item.job || '—')}</td><td>${escape(item.education || '—')}</td>
         <td><button class="secondary" data-edit-resident="${item.nik}">Edit</button></td></tr>`).join('')
-      : '<tr><td colspan="9" class="empty">Tidak ada warga yang cocok dengan saringan ini.</td></tr>')
+      : '<tr><td colspan="11" class="empty">Tidak ada warga yang cocok dengan saringan ini.</td></tr>')
     + '</tbody>';
   for (const button of table.querySelectorAll('[data-sort]')) {
     button.onclick = () => {
@@ -801,6 +806,8 @@ function residentForm(item) {
       ${dusunList.map(name => '<option'+(item && item.dusun===name?' selected':'')+'>'+escape(name)+'</option>').join('')}</select></label>
     <label>RT<input name="rt" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rt):''}"></label>
     <label>RW<input name="rw" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rw):''}"></label>
+    <label>Pekerjaan (opsional)<input name="job" maxlength="80" placeholder="mis. Petani" value="${item?escape(item.job):''}"><small>Untuk statistik pekerjaan desa.</small></label>
+    <label>Pendidikan terakhir (opsional)<input name="education" maxlength="80" placeholder="mis. SMA" value="${item?escape(item.education):''}"><small>Untuk statistik pendidikan desa.</small></label>
     </div>
     <label>Alamat<textarea name="address" maxlength="300" placeholder="Kosongkan untuk memakai dusun + RT/RW">${item?escape(item.address):''}</textarea></label>
     <label>${item ? 'Atur ulang kata sandi akun (opsional)' : 'Kata sandi akun warga (opsional)'}<input name="password" type="password" minlength="8" maxlength="128" autocomplete="new-password">
@@ -811,7 +818,7 @@ function residentForm(item) {
     const photo = await compressImage(formElement.elements.photo.files[0], 400, 0.82);
     const payload = {nik:item ? item.nik : values.nik, name:values.name, birthPlace:values.birthPlace,
       birthDate:values.birthDate, gender:values.gender, dusun:values.dusun, rt:values.rt, rw:values.rw,
-      address:values.address, password:values.password || undefined};
+      address:values.address, job:values.job, education:values.education, password:values.password || undefined};
     if (photo) payload.photo = photo;
     await api(item ? 'residents/'+item.nik : 'residents', payload);
     dialog.close();
@@ -820,6 +827,387 @@ function residentForm(item) {
   });
 }
 
+
+
+/* ===== Statistik Desa (Desa Cantik): agregat otomatis + topik potensi
+   + pendataan kuesioner per blok. Warga hanya melihat angka gabungan
+   dan data potensi; catatan pendataan perorangan khusus petugas. ===== */
+let surveyData = null;
+const formatNumber = value => new Intl.NumberFormat('id-ID').format(Number(value) || 0);
+function barChart(rows, valueKey='count', unit='') {
+  const list = (rows || []).filter(row => row && row.label !== undefined);
+  if (!list.length) return '<p class="empty">Belum ada data.</p>';
+  const max = Math.max(1, ...list.map(row => Number(row[valueKey]) || 0));
+  return '<div class="bar-chart">' + list.map(row => {
+    const value = Number(row[valueKey]) || 0;
+    const pct = Math.round(value / max * 100);
+    return '<div class="bar-row"><span class="bar-label">'+escape(row.label)+'</span>'
+      + '<span class="bar-track"><span class="bar-fill" style="width:'+pct+'%"></span></span>'
+      + '<strong class="bar-value">'+formatNumber(value)+(unit ? ' '+escape(unit) : '')+'</strong></div>';
+  }).join('') + '</div>';
+}
+function statPanel(title, inner, note='') {
+  return '<section class="panel stat-panel"><h2>'+escape(title)+'</h2>'
+    + (note ? '<p class="sub">'+escape(note)+'</p>' : '') + inner + '</section>';
+}
+async function pageStatistik(box) {
+  statData = await api('statistik');
+  surveyData = isAdmin() ? await api('statistik/surveys') : null;
+  if (statView.topicId && !statData.topics.some(item => item.id === statView.topicId)) statView.topicId = '';
+  renderStatistik(box);
+}
+function renderStatistik(box) {
+  const d = statData;
+  if (!d) return;
+  const admin = isAdmin();
+  const topic = d.topics.find(item => item.id === statView.topicId) || d.topics[0] || null;
+  box.innerHTML = `<div class="section-heading"><div>
+      <h1 class="page-title">Statistik Desa</h1>
+      <p class="sub">Data ${escape(d.village)} dalam angka, semangat Desa Cantik (Desa Cinta Statistik).
+      Grafik terbentuk otomatis dari data warga, bantuan, dan pengajuan yang sudah ada.</p></div>
+    <div class="actions">
+      <button type="button" class="secondary" id="statToAnnouncements">Buletin &amp; Pengumuman</button>
+      ${admin ? '<button type="button" class="secondary" id="statDownloadCsv">Unduh CSV ringkasan</button>'
+        + '<button type="button" class="secondary" id="statImportCsv">Impor CSV warga</button>' : ''}
+    </div></div>
+    <section class="stats" aria-label="Angka utama desa">
+      <article class="stat"><strong>${formatNumber(d.totalResidents)}</strong><span>Warga terdaftar</span></article>
+      <article class="stat"><strong>${formatNumber(d.byDusun.length)}</strong><span>Dusun</span></article>
+      <article class="stat"><strong>${formatNumber(d.bantuan.reduce((sum,item)=>sum+item.recipients,0))}</strong><span>Penerima bantuan</span></article>
+      <article class="stat"><strong>${formatNumber(d.requests.total)}</strong><span>Pengajuan surat</span></article>
+      <article class="stat"><strong>${formatNumber(d.survey.total)}</strong><span>Rumah tangga terdata kuesioner</span></article>
+    </section>
+    <div class="stat-grid">
+      ${statPanel('Warga per dusun', barChart(d.byDusun.map(row=>({label:row.dusun,count:row.total}))))}
+      ${statPanel('Jenis kelamin', barChart([
+        {label:'Laki-laki',count:d.gender.male},{label:'Perempuan',count:d.gender.female},
+        ...(d.gender.unknown ? [{label:'Belum diisi',count:d.gender.unknown}] : [])]))}
+      ${statPanel('Kelompok umur', barChart(d.ageGroups))}
+      ${statPanel('Pekerjaan', barChart(d.jobs), 'Dari field pekerjaan pada data warga.')}
+      ${statPanel('Pendidikan terakhir', barChart(d.education), 'Dari field pendidikan pada data warga.')}
+      ${statPanel('Penerima bantuan per jenis', d.bantuan.length
+        ? barChart(d.bantuan.map(row=>({label:row.name,count:row.recipients})))
+        : '<p class="empty">Belum ada jenis bantuan.</p>')}
+      ${statPanel('Pengajuan surat per layanan', barChart(d.requests.byService.map(row=>({label:row.name,count:row.total}))))}
+      ${statPanel('Status pengajuan surat', barChart(d.requests.byStatus))}
+    </div>
+    ${statPanel('Tabel warga per dusun', `<div class="table-wrap"><table class="warga-table">
+      <thead><tr><th>Dusun</th><th>Warga</th><th>Laki-laki</th><th>Perempuan</th><th>Penerima bantuan</th></tr></thead>
+      <tbody>${d.byDusun.map(row=>'<tr><td><strong>'+escape(row.dusun)+'</strong></td><td>'+formatNumber(row.total)
+        +'</td><td>'+formatNumber(row.male)+'</td><td>'+formatNumber(row.female)+'</td><td>'
+        +formatNumber(row.bantuanRecipients)+'</td></tr>').join('')}</tbody></table></div>`)}
+    ${statPanel('Tabel warga per RT/RW', d.byRtRw.length ? `<div class="table-wrap"><table class="warga-table">
+      <thead><tr><th>Dusun</th><th>RT</th><th>RW</th><th>Warga</th><th>Laki-laki</th><th>Perempuan</th><th>Penerima bantuan</th></tr></thead>
+      <tbody>${d.byRtRw.map(row=>'<tr><td>'+escape(row.dusun)+'</td><td>'+escape(row.rt)+'</td><td>'+escape(row.rw)
+        +'</td><td>'+formatNumber(row.total)+'</td><td>'+formatNumber(row.male)+'</td><td>'+formatNumber(row.female)
+        +'</td><td>'+formatNumber(row.bantuanRecipients)+'</td></tr>').join('')}</tbody></table></div>`
+      : '<p class="empty">Belum ada data RT/RW.</p>')}
+    <div class="stat-grid">
+      ${statPanel('Hasil pendataan kuesioner', d.survey.total ? `
+        <p class="sub">${formatNumber(d.survey.total)} rumah tangga · ${formatNumber(d.survey.totalMembers)} anggota ·
+        ${formatNumber(d.survey.withBusiness)} punya usaha/potensi.</p>
+        <h3>Status rumah</h3>${barChart(d.survey.housingStatus)}
+        <h3>Sumber air</h3>${barChart(d.survey.waterSource)}
+        <h3>Jamban</h3>${barChart(d.survey.toilet)}`
+        : '<p class="empty">Belum ada catatan pendataan kuesioner.</p>')}
+    </div>
+    ${admin ? surveySection() : ''}
+    <section class="panel stat-panel">
+      <div class="section-heading"><div><h2>Data potensi per topik</h2>
+      <p class="sub">Topik bebas sesuai tema desa: UMKM, pohon kelengkeng, sayuran, stunting, dan lain-lain.
+      Entri adalah data potensi yang memang untuk ditampilkan.</p></div>
+      ${admin ? '<div class="actions"><button type="button" id="addStatTopic">+ Topik</button></div>' : ''}</div>
+      <div class="tabs" role="tablist" aria-label="Topik statistik" id="statTopicTabs">
+        ${d.topics.map(item=>'<button class="tab" role="tab" data-stat-topic="'+item.id+'" aria-selected="'
+          +(topic && topic.id===item.id)+'">'+escape(item.name)+'</button>').join('')
+          || '<p class="empty">Belum ada topik statistik.'+(admin?' Klik + Topik untuk mulai.':'')+'</p>'}
+      </div>
+      <div id="statTopicBody">${topic ? statTopicSection(topic) : ''}</div>
+    </section>`;
+  box.querySelector('#statToAnnouncements').onclick = () => showPage('pengumuman');
+  const download = box.querySelector('#statDownloadCsv');
+  if (download) download.onclick = downloadStatistikCsv;
+  const importButton = box.querySelector('#statImportCsv');
+  if (importButton) importButton.onclick = importResidentsCsvForm;
+  const addTopic = box.querySelector('#addStatTopic');
+  if (addTopic) addTopic.onclick = () => statTopicForm();
+  for (const tab of box.querySelectorAll('[data-stat-topic]')) {
+    tab.onclick = () => { statView.topicId = tab.dataset.statTopic; renderStatistik(box); };
+  }
+  bindStatistikActions(box);
+}
+function statTopicSection(topic) {
+  const admin = isAdmin();
+  const unit = topic.unit || '';
+  return `<div class="section-heading"><div>
+      <h3>${escape(topic.name)}</h3>
+      ${topic.description ? '<p class="sub">'+escape(topic.description)+'</p>' : ''}
+      <p class="sub">${formatNumber(topic.entryCount)} entri · total ${formatNumber(topic.totalValue)}${unit?' '+escape(unit):''}
+      · ${formatNumber(topic.withCoordinates)} titik berkoordinat</p></div>
+      ${admin ? '<div class="actions"><button type="button" class="secondary" data-edit-topic="'+topic.id+'">Edit topik</button>'
+        + '<button type="button" class="secondary danger" data-del-topic="'+topic.id+'">Hapus topik</button>'
+        + '<button type="button" data-add-entry="'+topic.id+'">+ Entri</button></div>' : ''}
+    </div>
+    <div class="stat-grid">
+      <div><h3>Per dusun</h3>${topic.byDusun.length
+        ? barChart(topic.byDusun.map(row=>({label:row.label+' ('+row.entries+' entri)',count:row.value})),'count',unit)
+        : '<p class="empty">Belum ada entri.</p>'}</div>
+      <div><h3>Peta tematik</h3>${statTopicMap(topic)}</div>
+    </div>
+    ${topic.entries.length ? `<div class="table-wrap"><table class="warga-table">
+      <thead><tr><th>Nama</th><th>Dusun</th><th>RT/RW</th><th>Jumlah${unit?' ('+escape(unit)+')':''}</th><th>Keterangan</th>${admin?'<th><span class="sr-only">Aksi</span></th>':''}</tr></thead>
+      <tbody>${topic.entries.map(entry=>'<tr><td><strong>'+escape(entry.name)+'</strong>'
+        +(entry.lat!==null&&entry.lng!==null?'<small class="muted"> · '+entry.lat+', '+entry.lng+'</small>':'')
+        +'</td><td>'+escape(entry.dusun||'—')+'</td><td>'+escape([entry.rt,entry.rw].filter(Boolean).join('/')||'—')
+        +'</td><td>'+formatNumber(entry.value)+'</td><td>'+escape(entry.note||'—')+'</td>'
+        +(admin?'<td><div class="actions"><button class="secondary" data-edit-entry="'+entry.id+'">Edit</button>'
+          +'<button class="secondary danger" data-del-entry="'+entry.id+'">Hapus</button></div></td>':'')
+        +'</tr>').join('')}</tbody></table></div>`
+      : '<p class="empty">Belum ada entri pada topik ini.</p>'}`;
+}
+function statTopicMap(topic) {
+  const points = topic.entries.filter(entry => entry.lat !== null && entry.lng !== null);
+  if (!points.length) {
+    return '<div class="dusun-cards">' + (topic.byDusun.length
+      ? topic.byDusun.map(row=>'<article class="dusun-card"><strong>'+escape(row.label)+'</strong><span>'
+        +formatNumber(row.entries)+' entri · '+formatNumber(row.value)+(topic.unit?' '+escape(topic.unit):'')+'</span></article>').join('')
+      : '<p class="empty">Belum ada data wilayah.</p>') + '</div>'
+      + '<p class="sub">Peta titik muncul bila entri diisi koordinat. Cara mengisi: buka Google Maps, '
+      + 'tekan lama titik lokasi, salin angka lintang dan bujur yang muncul (mis. -6.200000, 106.816666), '
+      + 'lalu masukkan ke kolom lintang dan bujur saat menambah/mengedit entri.</p>';
+  }
+  const lats = points.map(p=>p.lat), lngs = points.map(p=>p.lng);
+  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+  const spanLat = Math.max(maxLat-minLat, 0.001), spanLng = Math.max(maxLng-minLng, 0.001);
+  const W = 640, H = 420, PAD = 46;
+  const x = lng => PAD + (lng-minLng)/spanLng*(W-2*PAD);
+  const y = lat => H-PAD - (lat-minLat)/spanLat*(H-2*PAD);
+  const maxValue = Math.max(1, ...points.map(p=>p.value));
+  return '<svg class="stat-map" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Peta tematik '
+    + escape(topic.name) + '">'
+    + '<rect x="0" y="0" width="'+W+'" height="'+H+'" rx="16" class="stat-map-bg"/>'
+    + points.map(p=>{
+        const r = 7 + Math.round(Math.sqrt(p.value/maxValue)*13);
+        return '<g><title>'+escape(p.name)+' · '+formatNumber(p.value)+(topic.unit?' '+escape(topic.unit):'')
+          +'</title><circle cx="'+x(p.lng).toFixed(1)+'" cy="'+y(p.lat).toFixed(1)+'" r="'+r+'" class="stat-map-point"/>'
+          +'<text x="'+x(p.lng).toFixed(1)+'" y="'+(y(p.lat)-r-5).toFixed(1)+'" text-anchor="middle" class="stat-map-label">'
+          +escape(p.name)+'</text></g>';
+      }).join('')
+    + '<text x="'+PAD+'" y="'+(H-14)+'" class="stat-map-axis">Bujur '+minLng.toFixed(4)+' – '+maxLng.toFixed(4)+'</text>'
+    + '<text x="'+(W-PAD)+'" y="24" text-anchor="end" class="stat-map-axis">Lintang '+minLat.toFixed(4)+' – '+maxLat.toFixed(4)+'</text>'
+    + '</svg><p class="sub">Besar titik mengikuti jumlah/nilai entri. Arahkan kursor ke titik untuk detail.</p>';
+}
+function surveySection() {
+  const surveys = surveyData?.surveys || [];
+  return `<section class="panel stat-panel">
+    <div class="section-heading"><div><h2>Pendataan kuesioner per blok</h2>
+    <p class="sub">Catatan rumah tangga terstruktur: Blok I identitas, Blok II anggota, Blok III perumahan,
+    Blok IV usaha/potensi. Khusus petugas; warga hanya melihat ringkasannya di atas.</p></div>
+    <div class="actions"><button type="button" id="addSurvey">+ Catatan pendataan</button></div></div>
+    ${surveys.length ? `<div class="table-wrap"><table class="warga-table">
+      <thead><tr><th>Kepala keluarga</th><th>Dusun</th><th>RT/RW</th><th>Anggota</th><th>Rumah</th><th>Air</th><th>Jamban</th><th>Usaha/potensi</th><th><span class="sr-only">Aksi</span></th></tr></thead>
+      <tbody>${surveys.map(item=>'<tr><td><strong>'+escape(item.headName)+'</strong></td><td>'+escape(item.dusun||'—')
+        +'</td><td>'+escape([item.rt,item.rw].filter(Boolean).join('/')||'—')+'</td><td>'+formatNumber(item.members)
+        +'</td><td>'+escape(item.housingStatus||'—')+'</td><td>'+escape(item.waterSource||'—')+'</td><td>'
+        +escape(item.toilet||'—')+'</td><td>'+escape(item.business||'—')+'</td>'
+        +'<td><div class="actions"><button class="secondary" data-edit-survey="'+item.id+'">Edit</button>'
+        +'<button class="secondary danger" data-del-survey="'+item.id+'">Hapus</button></div></td></tr>').join('')}
+      </tbody></table></div>`
+      : '<p class="empty">Belum ada catatan pendataan. Klik + Catatan pendataan untuk mulai.</p>'}
+  </section>`;
+}
+function bindStatistikActions(box) {
+  const topic = statData.topics.find(item => item.id === statView.topicId) || statData.topics[0];
+  const addSurvey = box.querySelector('#addSurvey');
+  if (addSurvey) addSurvey.onclick = () => surveyForm();
+  for (const button of box.querySelectorAll('[data-edit-survey]')) {
+    button.onclick = () => surveyForm(surveyData.surveys.find(item => item.id === button.dataset.editSurvey));
+  }
+  for (const button of box.querySelectorAll('[data-del-survey]')) {
+    button.onclick = async () => {
+      if (!confirm('Hapus catatan pendataan ini?')) return;
+      await api('statistik/surveys/'+button.dataset.delSurvey+'/delete', {});
+      notify('Catatan pendataan dihapus.');
+      await showPage('statistik');
+    };
+  }
+  if (!topic) return;
+  const editTopic = box.querySelector('[data-edit-topic]');
+  if (editTopic) editTopic.onclick = () => statTopicForm(topic);
+  const delTopic = box.querySelector('[data-del-topic]');
+  if (delTopic) delTopic.onclick = async () => {
+    if (!confirm('Hapus topik "'+topic.name+'" beserta semua entrinya?')) return;
+    await api('statistik/topics/'+topic.id+'/delete', {});
+    statView.topicId = '';
+    notify('Topik statistik dihapus.');
+    await showPage('statistik');
+  };
+  const addEntry = box.querySelector('[data-add-entry]');
+  if (addEntry) addEntry.onclick = () => statEntryForm(topic);
+  for (const button of box.querySelectorAll('[data-edit-entry]')) {
+    button.onclick = () => statEntryForm(topic, topic.entries.find(item => item.id === button.dataset.editEntry));
+  }
+  for (const button of box.querySelectorAll('[data-del-entry]')) {
+    button.onclick = async () => {
+      if (!confirm('Hapus entri ini?')) return;
+      await api('statistik/topics/'+topic.id+'/entries/'+button.dataset.delEntry+'/delete', {});
+      notify('Entri dihapus.');
+      await showPage('statistik');
+    };
+  }
+}
+function statTopicForm(item) {
+  openDialog(item ? 'Edit topik statistik' : 'Tambah topik statistik', `<form>
+    <label>Nama topik<input name="name" maxlength="80" required placeholder="mis. UMKM, Pohon kelengkeng, Stunting"
+      value="${item?escape(item.name):''}"></label>
+    <label>Satuan jumlah (opsional)<input name="unit" maxlength="40" placeholder="mis. usaha, pohon, kg, anak"
+      value="${item?escape(item.unit):''}"></label>
+    <label>Keterangan<textarea name="description" maxlength="1000"
+      placeholder="Penjelasan singkat topik ini">${item?escape(item.description):''}</textarea></label>
+    <p class="error" role="alert"></p><button>${item?'Simpan perubahan':'Tambah topik'}</button></form>`);
+  bindForm(dialog.querySelector('form'), async values => {
+    const result = await api(item ? 'statistik/topics/'+item.id : 'statistik/topics', values);
+    statView.topicId = result.id;
+    dialog.close();
+    notify(item ? 'Topik diperbarui.' : 'Topik ditambahkan. Sekarang isi entrinya.');
+    await showPage('statistik');
+  });
+}
+function statEntryForm(topic, item) {
+  const dusunOptions = [...new Set([...(dusunList||[]), ...statData.byDusun.map(row=>row.dusun)])]
+    .filter(name => name && name !== 'Belum diisi');
+  openDialog((item ? 'Edit entri ' : 'Tambah entri ') + topic.name, `<form>
+    <label>Nama entri<input name="name" maxlength="120" required placeholder="mis. Warung Bu Sari / Kebun Pak Darto"
+      value="${item?escape(item.name):''}"></label>
+    <div class="form-grid">
+    <label>Dusun<input name="dusun" maxlength="80" list="statDusunList" value="${item?escape(item.dusun):''}">
+      <datalist id="statDusunList">${dusunOptions.map(name=>'<option value="'+escape(name)+'">').join('')}</datalist></label>
+    <label>RT<input name="rt" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rt):''}"></label>
+    <label>RW<input name="rw" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rw):''}"></label>
+    <label>Jumlah/nilai${topic.unit?' ('+escape(topic.unit)+')':''}<input name="value" type="number" min="0" step="any"
+      value="${item?item.value:''}" placeholder="0"></label>
+    <label>Lintang (opsional)<input name="lat" inputmode="decimal" placeholder="-6.200000"
+      value="${item&&item.lat!==null?item.lat:''}"></label>
+    <label>Bujur (opsional)<input name="lng" inputmode="decimal" placeholder="106.816666"
+      value="${item&&item.lng!==null?item.lng:''}"></label>
+    </div>
+    <p class="sub">Koordinat untuk peta tematik: buka Google Maps, tekan lama titik lokasi, salin angka
+    lintang dan bujur yang muncul. Kosongkan keduanya bila belum tahu.</p>
+    <label>Keterangan<textarea name="note" maxlength="500">${item?escape(item.note):''}</textarea></label>
+    <p class="error" role="alert"></p><button>${item?'Simpan perubahan':'Tambah entri'}</button></form>`);
+  bindForm(dialog.querySelector('form'), async values => {
+    await api(item ? 'statistik/topics/'+topic.id+'/entries/'+item.id
+      : 'statistik/topics/'+topic.id+'/entries', values);
+    statView.topicId = topic.id;
+    dialog.close();
+    notify(item ? 'Entri diperbarui.' : 'Entri ditambahkan.');
+    await showPage('statistik');
+  });
+}
+function surveyForm(item) {
+  const options = surveyData?.options || {housingStatus:[],waterSource:[],toilet:[]};
+  const select = (name, list, current) => '<select name="'+name+'"><option value="">—</option>'
+    + list.map(value=>'<option'+(current===value?' selected':'')+'>'+escape(value)+'</option>').join('') + '</select>';
+  openDialog(item ? 'Edit catatan pendataan' : 'Catatan pendataan kuesioner', `<form>
+    <fieldset class="survey-block"><legend>Blok I — Identitas</legend><div class="form-grid">
+      <label>Nama kepala keluarga<input name="headName" maxlength="120" required value="${item?escape(item.headName):''}"></label>
+      <label>Dusun<input name="dusun" maxlength="80" value="${item?escape(item.dusun):''}"></label>
+      <label>RT<input name="rt" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rt):''}"></label>
+      <label>RW<input name="rw" inputmode="numeric" maxlength="3" placeholder="001" value="${item?escape(item.rw):''}"></label>
+    </div></fieldset>
+    <fieldset class="survey-block"><legend>Blok II — Anggota keluarga</legend><div class="form-grid">
+      <label>Jumlah anggota<input name="members" type="number" min="1" max="50" required value="${item?item.members:''}"></label>
+      <label>Pendidikan kepala keluarga<input name="education" maxlength="80" placeholder="mis. SMA" value="${item?escape(item.education):''}"></label>
+      <label>Pekerjaan kepala keluarga<input name="job" maxlength="80" placeholder="mis. Petani" value="${item?escape(item.job):''}"></label>
+    </div></fieldset>
+    <fieldset class="survey-block"><legend>Blok III — Perumahan</legend><div class="form-grid">
+      <label>Status rumah${select('housingStatus',options.housingStatus,item?.housingStatus)}</label>
+      <label>Sumber air${select('waterSource',options.waterSource,item?.waterSource)}</label>
+      <label>Jamban${select('toilet',options.toilet,item?.toilet)}</label>
+    </div></fieldset>
+    <fieldset class="survey-block"><legend>Blok IV — Usaha / potensi</legend>
+      <label>Usaha atau potensi keluarga<input name="business" maxlength="160"
+        placeholder="mis. Warung kelontong, kebun kelengkeng 20 pohon" value="${item?escape(item.business):''}"></label>
+      <label>Catatan<textarea name="note" maxlength="500">${item?escape(item.note):''}</textarea></label>
+    </fieldset>
+    <p class="error" role="alert"></p><button>${item?'Simpan perubahan':'Simpan catatan'}</button></form>`);
+  bindForm(dialog.querySelector('form'), async values => {
+    await api(item ? 'statistik/surveys/'+item.id : 'statistik/surveys', values);
+    dialog.close();
+    notify(item ? 'Catatan pendataan diperbarui.' : 'Catatan pendataan disimpan.');
+    await showPage('statistik');
+  });
+}
+function csvCell(value) {
+  const text = String(value ?? '');
+  return /[",\n;]/.test(text) ? '"'+text.replaceAll('"','""')+'"' : text;
+}
+function downloadStatistikCsv() {
+  const d = statData;
+  const lines = [['Statistik Desa', d.village],['Dibuat', d.generatedAt],[],
+    ['Ringkasan','Jumlah'],
+    ['Warga terdaftar',d.totalResidents],['Laki-laki',d.gender.male],['Perempuan',d.gender.female],
+    ['Penerima bantuan',d.bantuan.reduce((sum,item)=>sum+item.recipients,0)],
+    ['Pengajuan surat',d.requests.total],
+    ['Rumah tangga terdata kuesioner',d.survey.total],[],
+    ['Dusun','Warga','Laki-laki','Perempuan','Penerima bantuan'],
+    ...d.byDusun.map(row=>[row.dusun,row.total,row.male,row.female,row.bantuanRecipients]),[],
+    ['Dusun','RT','RW','Warga','Laki-laki','Perempuan','Penerima bantuan'],
+    ...d.byRtRw.map(row=>[row.dusun,row.rt,row.rw,row.total,row.male,row.female,row.bantuanRecipients]),[],
+    ['Kelompok umur','Jumlah'], ...d.ageGroups.map(row=>[row.label,row.count]),[],
+    ['Pekerjaan','Jumlah'], ...d.jobs.map(row=>[row.label,row.count]),[],
+    ['Pendidikan','Jumlah'], ...d.education.map(row=>[row.label,row.count]),[],
+    ['Jenis bantuan','Penerima'], ...d.bantuan.map(row=>[row.name,row.recipients]),[],
+    ['Layanan surat','Total','Menunggu','Disetujui','Ditolak'],
+    ...d.requests.byService.map(row=>[row.name,row.total,row.pending,row.approved,row.rejected]),[],
+    ['Kuesioner: status rumah','Rumah tangga'], ...d.survey.housingStatus.map(row=>[row.label,row.count]),[],
+    ['Kuesioner: sumber air','Rumah tangga'], ...d.survey.waterSource.map(row=>[row.label,row.count]),[],
+    ['Kuesioner: jamban','Rumah tangga'], ...d.survey.toilet.map(row=>[row.label,row.count])];
+  for (const topic of d.topics) {
+    lines.push([], ['Topik: '+topic.name, 'Satuan: '+(topic.unit||'-')],
+      ['Nama','Dusun','RT','RW','Jumlah','Lintang','Bujur','Keterangan'],
+      ...topic.entries.map(entry=>[entry.name,entry.dusun,entry.rt,entry.rw,entry.value,
+        entry.lat ?? '',entry.lng ?? '',entry.note]));
+  }
+  const blob = new Blob(['\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n')],
+    {type:'text/csv;charset=utf-8'});
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'statistik-desa.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+  notify('CSV ringkasan statistik diunduh.');
+}
+function importResidentsCsvForm() {
+  openDialog('Impor CSV data warga', `<form>
+    <p class="sub">Kolom yang dikenali: <strong>nik, nama, tanggal_lahir, jenis_kelamin, dusun, rt, rw,
+    pekerjaan, pendidikan</strong>. Baris pertama adalah judul kolom. Tanggal lahir format YYYY-MM-DD,
+    jenis kelamin Laki-laki/Perempuan. NIK yang sudah terdaftar dilewati, tidak ditimpa.
+    Warga hasil impor belum punya akun masuk; buat kata sandinya lewat Edit warga bila perlu.</p>
+    <label>Berkas CSV<input name="file" type="file" accept=".csv,text/csv" required></label>
+    <div id="importReport"></div>
+    <p class="error" role="alert"></p><button>Impor sekarang</button></form>`);
+  bindForm(dialog.querySelector('form'), async (values, formElement) => {
+    const file = formElement.elements.file.files[0];
+    if (!file) throw new Error('Pilih berkas CSV terlebih dahulu.');
+    if (file.size > 600000) throw new Error('Berkas CSV terlalu besar (maks sekitar 600 KB). Bagi menjadi beberapa berkas.');
+    const csv = await file.text();
+    const report = await api('residents/import', {csv});
+    const reportBox = dialog.querySelector('#importReport');
+    reportBox.innerHTML = '<div class="panel"><h3>Laporan impor</h3><p>'
+      + formatNumber(report.imported)+' warga ditambahkan dari '+formatNumber(report.totalRows)+' baris data.</p>'
+      + (report.duplicates.length ? '<p><strong>'+report.duplicates.length+' dilewati (NIK sudah terdaftar):</strong><br>'
+        + report.duplicates.map(item=>'Baris '+item.line+': '+escape(item.name)+' ('+escape(item.nik)+')').join('<br>')+'</p>' : '')
+      + (report.failed.length ? '<p><strong>'+report.failed.length+' gagal:</strong><br>'
+        + report.failed.map(item=>'Baris '+item.line+': '+escape(item.reason)).join('<br>')+'</p>' : '')
+      + '</div>';
+    notify('Impor selesai: '+report.imported+' warga ditambahkan.');
+    statData = await api('statistik');
+    const box = document.querySelector('#page');
+    if (box && page === 'statistik') renderStatistik(box);
+  });
+}
 
 /* ===== Bantuan: jenis, penerima, info pengambilan, antrian online ===== */
 const queueStatusTitles = {menunggu:'Menunggu', dipanggil:'Dipanggil', selesai:'Selesai', batal:'Batal'};
