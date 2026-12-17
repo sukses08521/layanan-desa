@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
-import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac, createHash } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 
 const directory = new URL('./data/', import.meta.url);
@@ -229,6 +229,123 @@ function publicAccount(user) {
 }
 async function commit(next) { data = next; if (remote) await remoteSave(); else save(next); }
 function requireAdmin(user) { if (user.role !== 'admin') problem(403,'Akses khusus petugas.'); }
+/* Suara pemanggil tetap layar monitoring: kalimat pengumuman disintesis
+   di server agar suaranya sama (perempuan Indonesia tegas) di semua
+   perangkat, tidak tergantung voice bawaan TV/komputer kantor.
+   Jalur utama Microsoft Edge TTS (id-ID-GadisNeural) lewat WebSocket
+   bawaan Node; bila gagal, cadangan Google Translate TTS bahasa
+   Indonesia. Hasil di-cache per nomor+nama di memori instance. */
+const announceAudioCache = new Map();
+const EDGE_TTS_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
+function edgeSecMsGec() {
+  let ticks = Date.now() / 1000 + 11644473600; // epoch Unix -> Windows
+  ticks -= ticks % 300; // dibulatkan ke kelipatan 5 menit
+  ticks *= 1e7;
+  return createHash('sha256').update(ticks.toFixed(0) + EDGE_TTS_TOKEN, 'ascii')
+    .digest('hex').toUpperCase();
+}
+function escapeXml(text) {
+  return text.replace(/[<>&'"]/g, ch =>
+    ({'<':'&lt;', '>':'&gt;', '&':'&amp;', "'":'&apos;', '"':'&quot;'}[ch]));
+}
+function edgeTts(text) {
+  return new Promise((resolve, reject) => {
+    const url = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1' +
+      '?TrustedClientToken=' + EDGE_TTS_TOKEN +
+      '&ConnectionId=' + randomUUID().replaceAll('-', '') +
+      '&Sec-MS-GEC=' + edgeSecMsGec() +
+      '&Sec-MS-GEC-Version=1-130.0.2849.68';
+    let ws;
+    try {
+      ws = new WebSocket(url, {headers:{
+        Origin:'chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold',
+        'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+          '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0'
+      }});
+    } catch (error) { return reject(error); }
+    ws.binaryType = 'arraybuffer';
+    const chunks = [];
+    let settled = false;
+    const finish = (error, buffer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch { /* sudah tertutup */ }
+      if (error) reject(error); else resolve(buffer);
+    };
+    const timer = setTimeout(() => finish(new Error('Edge TTS timeout')), 6000);
+    ws.onopen = () => {
+      const stamp = new Date().toISOString();
+      ws.send('X-Timestamp:' + stamp + '\r\nContent-Type:application/json; charset=utf-8\r\n' +
+        'Path:speech.config\r\n\r\n{"context":{"synthesis":{"audio":{' +
+        '"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},' +
+        '"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
+      const ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
+        "xml:lang='id-ID'><voice name='id-ID-GadisNeural'>" +
+        "<prosody pitch='+0Hz' rate='+0%' volume='+0%'>" + escapeXml(text) +
+        '</prosody></voice></speak>';
+      ws.send('X-RequestId:' + randomUUID().replaceAll('-', '') +
+        '\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:' + stamp +
+        'Z\r\nPath:ssml\r\n\r\n' + ssml);
+    };
+    ws.onmessage = event => {
+      if (typeof event.data === 'string') {
+        if (event.data.includes('Path:turn.end')) {
+          const buffer = Buffer.concat(chunks);
+          if (buffer.length > 1000) finish(null, buffer);
+          else finish(new Error('Edge TTS audio kosong'));
+        }
+        return;
+      }
+      const frame = Buffer.from(event.data);
+      if (frame.length < 2) return;
+      const headerLength = frame.readUInt16BE(0);
+      const header = frame.subarray(2, 2 + headerLength).toString();
+      if (header.includes('Path:audio')) chunks.push(frame.subarray(2 + headerLength));
+    };
+    ws.onerror = () => finish(new Error('Edge TTS gagal'));
+    ws.onclose = () => {
+      if (!settled) {
+        const buffer = Buffer.concat(chunks);
+        if (buffer.length > 1000) finish(null, buffer);
+        else finish(new Error('Edge TTS tertutup tanpa audio'));
+      }
+    };
+  });
+}
+async function googleTts(text) {
+  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=id&q=' +
+    encodeURIComponent(text);
+  const response = await fetch(url, {
+    headers:{'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
+      '(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'},
+    signal:AbortSignal.timeout(8000)
+  });
+  if (!response.ok) throw new Error('Google TTS gagal: ' + response.status);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length < 1000) throw new Error('Google TTS audio kosong');
+  return buffer;
+}
+async function announceAudio(number, name) {
+  const key = number + '|' + name.toLowerCase();
+  const cached = announceAudioCache.get(key);
+  if (cached) return cached;
+  const text = 'Nomor Antrian ' + number + ' atas nama ' + name +
+    ' silahkan menuju ke Petugas Pelayanan';
+  let buffer;
+  try {
+    buffer = await edgeTts(text);
+  } catch (error) {
+    console.error('Edge TTS gagal, memakai cadangan:', error.message);
+    buffer = await googleTts(text);
+  }
+  if (announceAudioCache.size >= 100) {
+    announceAudioCache.delete(announceAudioCache.keys().next().value);
+  }
+  announceAudioCache.set(key, buffer);
+  return buffer;
+}
+
 
 function parseResident(body, existing) {
   const nik = existing ? existing.nik : field(body.nik);
@@ -384,6 +501,82 @@ function queueStatusSummary(type) {
   };
 }
 
+/* Versi APK warga terbaru; naikkan tiap APK baru ditaruh di public/. */
+const appVersionInfo = {versionCode:8, versionName:'1.7', apkUrl:'/layanan-desa-warga.apk',
+  notes:'Notifikasi kini tampil di notifikasi perangkat HP.'};
+
+/* Notifikasi perangkat (Android): diturunkan dari data yang sudah ada,
+   sama seperti lonceng di web. Warga hanya menerima notifikasinya sendiri;
+   petugas menerima pengajuan/antrian baru. Id stabil agar aplikasi bisa
+   menghindari duplikat. Tujuan (page) adalah nama halaman di web. */
+function buildDeviceNotifications(user, installedVersionCode) {
+  const admin = user.role === 'admin';
+  const items = [];
+  const serviceName = id => services.find(item => item.id === id)?.name || 'Surat';
+  const snippet = text => String(text || '').replace(/\s+/g,' ').trim().slice(0,160);
+  for (const item of data.announcements) {
+    items.push({id:'ann:'+item.id, kind:'pengumuman',
+      title:(item.category || 'Pengumuman')+': '+item.title, body:snippet(item.body),
+      time:item.created, page:'pengumuman'});
+  }
+  for (const item of data.culture) {
+    items.push({id:'culture:'+item.id, kind:'kearifan',
+      title:'Kearifan lokal: '+item.title, body:snippet(item.body),
+      time:item.created, page:'kearifan'});
+  }
+  for (const item of data.requests) {
+    if (admin) {
+      if (item.status === 'pending') items.push({id:'req-pending:'+item.id, kind:'pengajuan',
+        title:'Pengajuan baru menunggu verifikasi',
+        body:item.resident.name+' \u00b7 '+serviceName(item.service)+' \u00b7 '+item.purpose,
+        time:item.created, page:'layanan'});
+    } else if (item.resident.nik === user.nik) {
+      const label = {pending:'Pengajuan menunggu verifikasi', approved:'Pengajuan disetujui',
+        rejected:'Pengajuan ditolak'}[item.status] || 'Status pengajuan berubah';
+      items.push({id:'req:'+item.id+':'+item.status, kind:'status', title:label,
+        body:serviceName(item.service)+(item.number ? ' \u00b7 Nomor '+item.number : '')+
+          (item.status === 'rejected' && item.reason ? ' \u00b7 '+item.reason : ''),
+        time:item.reviewed || item.created, page:'status'});
+    }
+  }
+  const typeName = id => data.bantuanTypes.find(item => item.id === id)?.name || 'Bantuan';
+  if (!admin && isBantuanRecipient(user.nik)) {
+    const myTypeIds = new Set(bantuanTypeIdsFor(user.nik));
+    for (const type of data.bantuanTypes.filter(item => myTypeIds.has(item.id))) {
+      items.push({id:'bantuan-info:'+type.id+':'+(type.updated || ''), kind:'bantuan',
+        title:'Info bantuan '+type.name,
+        body:type.pickupDate ? 'Tanggal pengambilan '+type.pickupDate : 'Ketuk untuk info pengambilan',
+        time:type.updated || type.created, page:'bantuan'});
+    }
+    for (const item of data.bantuanQueues.filter(entry => entry.nik === user.nik)) {
+      if (item.status === 'batal') continue;
+      const label = {menunggu:'Nomor antrian Anda '+item.number,
+        dipanggil:'Nomor antrian Anda '+item.number+' dipanggil',
+        selesai:'Pengambilan bantuan selesai'}[item.status];
+      if (!label) continue;
+      items.push({id:'antrian:'+item.id+':'+item.status, kind:'antrian', title:label,
+        body:typeName(item.typeId)+' \u00b7 '+item.date+' \u00b7 perkiraan '+item.estimatedTime+' WIB',
+        time:item.updated || item.created, page:'bantuan'});
+    }
+  }
+  if (admin) {
+    for (const item of data.bantuanQueues) {
+      if (item.status !== 'menunggu') continue;
+      items.push({id:'antrian-baru:'+item.id, kind:'antrian',
+        title:'Pendaftaran antrian bantuan baru',
+        body:(residentSummary(item.nik).name || item.nik)+' \u00b7 '+typeName(item.typeId)+' \u00b7 nomor '+item.number,
+        time:item.created, page:'bantuan'});
+    }
+  }
+  const installed = Number(installedVersionCode);
+  if (Number.isFinite(installed) && installed > 0 && appVersionInfo.versionCode > installed) {
+    items.push({id:'app-update:'+appVersionInfo.versionCode, kind:'pembaruan',
+      title:'Pembaruan aplikasi tersedia v'+appVersionInfo.versionName,
+      body:appVersionInfo.notes, time:new Date().toISOString(), page:'pengaturan', action:'update'});
+  }
+  return items.sort((a,b) => String(b.time).localeCompare(String(a.time))).slice(0,50);
+}
+
 async function handler(req,res) {
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -400,7 +593,7 @@ async function handler(req,res) {
     /* Serverless: tiap instance menyimpan salinan data di memori yang bisa
        basi. Muat ulang state terbaru dari Supabase sebelum melayani API agar
        instance lama tidak menimpa data yang baru ditulis instance lain. */
-    if (remote && (path.startsWith('/api/') || Object.hasOwn(monitoringFiles,path))) {
+    if (remote && (path.startsWith('/api/') || path.startsWith('/monitoring'))) {
       const fresh = await remoteLoad();
       if (fresh) data = normalize(fresh);
     }
@@ -422,8 +615,7 @@ async function handler(req,res) {
        ini dengan versinya, lalu mengunduh apkUrl bila lebih baru.
        Naikkan versionCode/versionName setiap APK baru ditaruh di public/. */
     if (method === 'GET' && path === '/api/app-version') {
-      return json(res,200,{versionCode:7, versionName:'1.6', apkUrl:'/layanan-desa-warga.apk',
-        notes:'Perbaikan unduhan pembaruan agar tidak stuck di 100 persen.'});
+      return json(res,200,appVersionInfo);
     }
     if ((method === 'GET' || method === 'HEAD') && path === '/layanan-desa-warga.apk') {
       const apk = new URL('./public/layanan-desa-warga.apk', import.meta.url);
@@ -461,6 +653,14 @@ async function handler(req,res) {
         bantuanAccess: admin || isBantuanRecipient(user.nik),
         bantuanTypeIds: admin ? data.bantuanTypes.map(item => item.id) : bantuanTypeIdsFor(user.nik),
         announcementCategories});
+    }
+    /* Notifikasi perangkat Android: aplikasi memeriksa berkala dengan sesi
+       login yang sama. ?appVersionCode= agar info pembaruan ikut terkirim
+       hanya bila versi terpasang lebih lama. */
+    if (method === 'GET' && path === '/api/notifications') {
+      const installed = new URL(req.url,'http://localhost').searchParams.get('appVersionCode');
+      return json(res,200,{user:publicAccount(user), notifications:buildDeviceNotifications(user, installed),
+        serverTime:new Date().toISOString()});
     }
     if (method === 'POST' && path === '/api/logout') {
       return json(res,200,{}, {'Set-Cookie':'sid=; '+cookie+'; Max-Age=0'});
@@ -692,6 +892,29 @@ async function handler(req,res) {
           ['menunggu','dipanggil'].includes(item.status)
             ? {...item,status:'batal',updated:now} : item)});
       return json(res,200,{ok:true});
+    }
+    /* Audio pengumuman pemanggil antrian, khusus petugas (layar
+       monitoring). Suara tetap dari server; lihat announceAudio(). */
+    if (method === 'GET' && path === '/api/bantuan/announce-audio') {
+      requireAdmin(user);
+      const params = new URL(req.url,'http://localhost').searchParams;
+      const numberRaw = params.get('number') || '';
+      if (!/^\d{1,4}$/.test(numberRaw)) problem(400,'Nomor antrian tidak valid.');
+      const number = Number(numberRaw);
+      if (number < 1 || number > 9999) problem(400,'Nomor antrian tidak valid.');
+      const name = (params.get('name') || '')
+        .replace(/[^\p{L}\p{M} .'-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (name.length < 2) problem(400,'Nama tidak valid.');
+      let audio;
+      try {
+        audio = await announceAudio(number, name);
+      } catch (error) {
+        console.error('Audio pengumuman gagal:', error.message);
+        problem(502,'Suara pemanggil belum dapat dibuat.');
+      }
+      res.writeHead(200,{'Content-Type':'audio/mpeg',
+        'Cache-Control':'private, max-age=86400','Content-Length':audio.length});
+      return res.end(audio);
     }
     /* Status antrian terkini per jenis (fondasi layar monitoring kantor). */
     if (method === 'GET' && path === '/api/bantuan/queue-status') {

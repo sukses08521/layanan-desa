@@ -171,8 +171,11 @@ ke tiap pengajuan surat.
   “Nomor Antrian <nomor> atas nama <nama> silahkan menuju ke Petugas
   Pelayanan”. Tombol **Panggil ulang** mengulang panggilan nomor yang
   sedang tampil; volume dan kecepatan suara bisa diatur dengan geseran
-  di atas. Suara memakai bahasa Indonesia dari browser/perangkat bila
-  tersedia, jadi hasil bunyinya mengikuti suara bawaan TV/komputer.
+  di atas. Suara pemanggil dibuat langsung oleh server setiap ada
+  panggilan (suara perempuan Indonesia gaya membaca pengumuman),
+  jadi bunyinya sama di semua perangkat dan nama/nomor berapa pun
+  langsung terbaca tanpa rekaman per nama. Bila server audio gagal,
+  suara bawaan perangkat dipakai agar panggilan tidak hilang.
 - Alur di kantor: satu perangkat/TV membuka layar monitoring dan
   mengaktifkan suara, petugas lain (atau perangkat yang sama di tab
   lain) mengelola antrian dari menu **Bantuan** dengan tombol
@@ -180,3 +183,20 @@ ke tiap pengajuan surat.
 - Notifikasi lonceng: warga penerima mendapat info bantuan dan status
   antriannya (termasuk saat nomornya dipanggil); petugas mendapat
   notifikasi pendaftaran antrian baru yang menunggu.
+
+## Notifikasi perangkat HP (APK v8)
+
+- Pengumuman, status pengajuan, info/panggilan antrian bantuan, dan
+  pembaruan aplikasi kini juga tampil sebagai **notifikasi sistem
+  Android**, bukan hanya lonceng di dalam aplikasi. Ketuk notifikasi
+  untuk membuka halaman terkait.
+- Tanpa Firebase: aplikasi menjalankan layanan latar kecil yang
+  memeriksa kabar baru ke server tiap sekitar 30 detik memakai sesi
+  login yang sama. Selama aktif ada notifikasi persisten kecil
+  "Layanan Desa aktif" (syarat Android), kabar bisa terlambat sampai
+  sekitar 30 detik, dan ada pemakaian baterai/data kecil.
+- Saat pertama login aplikasi meminta izin notifikasi (Android 13+).
+  Matikan/nyalakan dari menu **Pengaturan > Notifikasi perangkat** di
+  aplikasi. Logout menghentikan layanan dan membersihkan notifikasi.
+- Notifikasi lama tidak dibanjirkan ulang: pemeriksaan pertama sesudah
+  login hanya mencatat kabar yang sudah ada.
