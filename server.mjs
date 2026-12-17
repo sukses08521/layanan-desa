@@ -248,7 +248,7 @@ function escapeXml(text) {
   return text.replace(/[<>&'"]/g, ch =>
     ({'<':'&lt;', '>':'&gt;', '&':'&amp;', "'":'&apos;', '"':'&quot;'}[ch]));
 }
-function edgeTts(text) {
+function edgeTts(text, pitch = -12) {
   return new Promise((resolve, reject) => {
     const url = 'wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1' +
       '?TrustedClientToken=' + EDGE_TTS_TOKEN +
@@ -282,7 +282,7 @@ function edgeTts(text) {
         '"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}');
       const ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' " +
         "xml:lang='id-ID'><voice name='id-ID-GadisNeural'>" +
-        "<prosody pitch='+0Hz' rate='+0%' volume='+0%'>" + escapeXml(text) +
+        "<prosody pitch='" + pitch + "%' rate='+0%' volume='+0%'>" + escapeXml(text) +
         '</prosody></voice></speak>';
       ws.send('X-RequestId:' + randomUUID().replaceAll('-', '') +
         '\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:' + stamp +
@@ -326,15 +326,15 @@ async function googleTts(text) {
   if (buffer.length < 1000) throw new Error('Google TTS audio kosong');
   return buffer;
 }
-async function announceAudio(number, name) {
-  const key = number + '|' + name.toLowerCase();
+async function announceAudio(number, name, pitch = -12) {
+  const key = number + '|' + name.toLowerCase() + '|' + pitch;
   const cached = announceAudioCache.get(key);
   if (cached) return cached;
   const text = 'Nomor Antrian ' + number + ' atas nama ' + name +
     ' silahkan menuju ke Petugas Pelayanan';
   let buffer;
   try {
-    buffer = await edgeTts(text);
+    buffer = await edgeTts(text, pitch);
   } catch (error) {
     console.error('Edge TTS gagal, memakai cadangan:', error.message);
     buffer = await googleTts(text);
@@ -907,7 +907,9 @@ async function handler(req,res) {
       if (name.length < 2) problem(400,'Nama tidak valid.');
       let audio;
       try {
-        audio = await announceAudio(number, name);
+        const pitchRaw = Number(params.get('pitch'));
+        const pitch = Number.isFinite(pitchRaw) ? Math.min(10, Math.max(-30, Math.round(pitchRaw))) : -12;
+        audio = await announceAudio(number, name, pitch);
       } catch (error) {
         console.error('Audio pengumuman gagal:', error.message);
         problem(502,'Suara pemanggil belum dapat dibuat.');
