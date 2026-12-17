@@ -79,15 +79,14 @@ export function createAnnouncer({synth, createUtterance, getSettings, wait, crea
       if (!createAudio || currentToken !== token) return resolve(false);
       let audio;
       try {
-        const pitchSetting = getSettings ? Number(getSettings().pitch ?? -12) : -12;
-        audio = createAudio(announceAudioUrl(queue, pitchSetting));
+        audio = createAudio(announceAudioUrl(queue, 0));
       } catch {
         return resolve(false);
       }
       const settings = getSettings ? getSettings() : {};
       audio.volume = Math.min(1, Math.max(0, Number(settings.volume ?? 1)));
-      audio.playbackRate = Math.min(1.2, Math.max(0.7, Number(settings.rate ?? 0.95)));
-      if ('preservesPitch' in audio) audio.preservesPitch = true;
+      audio.playbackRate = Math.min(1.3, Math.max(0.55, Number(settings.rate ?? 0.95) * (1 + Number(settings.pitch ?? -12) / 100)));
+      if ('preservesPitch' in audio) audio.preservesPitch = false;
       currentAudio = audio;
       let settled = false;
       const done = ok => {
