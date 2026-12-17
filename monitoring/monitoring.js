@@ -54,13 +54,58 @@ export function pickIndonesianVoice(voices) {
     null;
 }
 
+export function announceAudioUrl(queue) {
+  if (!queue) return '';
+  return '/api/bantuan/announce-audio?number=' + encodeURIComponent(queue.number) +
+    '&name=' + encodeURIComponent(queueName(queue));
+}
+
 /* Pemanggil suara berurutan: panggilan diulang tanpa tumpang tindih.
-   Bila nomor baru dipanggil saat suara lama masih berjalan, suara lama
-   dibatalkan dan nomor terbaru yang didahulukan. */
-export function createAnnouncer({synth, createUtterance, getSettings, wait} = {}) {
+   Suara dibuat server lewat endpoint announce-audio, jadi bunyinya
+   sama di semua perangkat dan nama/nomor berapa pun langsung terbaca
+   tanpa rekaman per nama. Bila endpoint gagal, speechSynthesis
+   perangkat dipakai agar panggilan tidak hilang. Bila nomor baru
+   dipanggil saat suara lama masih berjalan, suara lama dibatalkan
+   dan nomor terbaru yang didahulukan. */
+export function createAnnouncer({synth, createUtterance, getSettings, wait, createAudio} = {}) {
   let token = 0;
   let speaking = false;
+  let currentAudio = null;
   const pause = wait || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+
+  function playServerAudio(queue, currentToken) {
+    return new Promise(resolve => {
+      if (!createAudio || currentToken !== token) return resolve(false);
+      let audio;
+      try {
+        audio = createAudio(announceAudioUrl(queue));
+      } catch {
+        return resolve(false);
+      }
+      const settings = getSettings ? getSettings() : {};
+      audio.volume = Math.min(1, Math.max(0, Number(settings.volume ?? 1)));
+      audio.playbackRate = Math.min(1.2, Math.max(0.7, Number(settings.rate ?? 0.95)));
+      if ('preservesPitch' in audio) audio.preservesPitch = true;
+      currentAudio = audio;
+      let settled = false;
+      const done = ok => {
+        if (settled) return;
+        settled = true;
+        if (currentAudio === audio) currentAudio = null;
+        resolve(ok && currentToken === token);
+      };
+      audio.onended = () => done(true);
+      audio.onerror = () => done(false);
+      try {
+        const played = audio.play();
+        if (played && typeof played.catch === 'function') {
+          played.catch(() => done(false));
+        }
+      } catch {
+        done(false);
+      }
+    });
+  }
 
   function speakOnce(text, currentToken) {
     return new Promise(resolve => {
@@ -94,19 +139,39 @@ export function createAnnouncer({synth, createUtterance, getSettings, wait} = {}
     cancel() {
       token += 1;
       speaking = false;
+      if (currentAudio) {
+        try { currentAudio.pause(); } catch { /* abaikan */ }
+        currentAudio = null;
+      }
       if (synth) synth.cancel();
     },
     async announce(queue, repeats = 2) {
       const text = buildCallText(queue);
-      if (!text || !synth) return false;
+      if (!text || (!synth && !createAudio)) return false;
       const currentToken = ++token;
       speaking = true;
-      synth.cancel();
+      if (currentAudio) {
+        try { currentAudio.pause(); } catch { /* abaikan */ }
+        currentAudio = null;
+      }
+      if (synth) synth.cancel();
       let completed = false;
+      let serverAudioFailed = !createAudio;
       try {
         for (let index = 0; index < repeats; index += 1) {
           if (currentToken !== token) break;
-          completed = await speakOnce(text, currentToken);
+          completed = false;
+          if (!completed && currentToken === token && !serverAudioFailed) {
+            completed = await playServerAudio(queue, currentToken);
+            if (!completed && currentToken === token) {
+              // Endpoint audio gagal: sisa pengulangan memakai
+              // speechSynthesis perangkat agar panggilan tidak hilang.
+              serverAudioFailed = true;
+              completed = await speakOnce(text, currentToken);
+            }
+          } else if (!completed && currentToken === token && serverAudioFailed) {
+            completed = await speakOnce(text, currentToken);
+          }
           if (!completed || currentToken !== token) break;
           if (index + 1 < repeats) await pause(700);
         }
@@ -162,6 +227,7 @@ function startMonitoring() {
   const announcer = createAnnouncer({
     synth,
     createUtterance:text => new SpeechSynthesisUtterance(text),
+    createAudio:url => new Audio(url),
     getSettings:() => ({volume:Number(volume.value), rate:Number(rate.value)})
   });
   if (synth && 'onvoiceschanged' in synth) {
@@ -205,7 +271,7 @@ function startMonitoring() {
     el('countWaiting').textContent = String(summary?.counts?.menunggu || 0);
     el('countDone').textContent = String(summary?.counts?.selesai || 0);
     el('countTotal').textContent = String(summary?.counts?.total || 0);
-    recall.disabled = !now || !synth;
+    recall.disabled = !now;
 
     const ticker = buildTickerText(summary);
     if (el('tickerText').textContent !== ticker) {
@@ -300,20 +366,16 @@ function startMonitoring() {
   });
 
   enableSound.addEventListener('click', async () => {
-    if (!synth) {
-      setStatus('Browser ini tidak mendukung pemanggil suara.', true);
-      return;
-    }
     soundEnabled = true;
     enableSound.textContent = 'Suara aktif';
     enableSound.disabled = true;
-    pickIndonesianVoice(synth.getVoices());
+    if (synth) pickIndonesianVoice(synth.getVoices());
     if (summary?.nowServing) await announceCurrent();
     else setStatus('Suara aktif · menunggu nomor dipanggil');
   });
 
   recall.addEventListener('click', async () => {
-    if (!synth || !summary?.nowServing) return;
+    if (!summary?.nowServing) return;
     soundEnabled = true;
     enableSound.textContent = 'Suara aktif';
     enableSound.disabled = true;
