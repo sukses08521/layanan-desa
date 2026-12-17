@@ -54,10 +54,11 @@ export function pickIndonesianVoice(voices) {
     null;
 }
 
-export function announceAudioUrl(queue) {
+export function announceAudioUrl(queue, pitch = -12) {
   if (!queue) return '';
   return '/api/bantuan/announce-audio?number=' + encodeURIComponent(queue.number) +
-    '&name=' + encodeURIComponent(queueName(queue));
+    '&name=' + encodeURIComponent(queueName(queue)) +
+    '&pitch=' + encodeURIComponent(pitch);
 }
 
 /* Pemanggil suara berurutan: panggilan diulang tanpa tumpang tindih.
@@ -78,7 +79,8 @@ export function createAnnouncer({synth, createUtterance, getSettings, wait, crea
       if (!createAudio || currentToken !== token) return resolve(false);
       let audio;
       try {
-        audio = createAudio(announceAudioUrl(queue));
+        const pitchSetting = getSettings ? Number(getSettings().pitch ?? -12) : -12;
+        audio = createAudio(announceAudioUrl(queue, pitchSetting));
       } catch {
         return resolve(false);
       }
@@ -115,7 +117,7 @@ export function createAnnouncer({synth, createUtterance, getSettings, wait, crea
       utterance.lang = 'id-ID';
       utterance.volume = Math.min(1, Math.max(0, Number(settings.volume ?? 1)));
       utterance.rate = Math.min(1.2, Math.max(0.7, Number(settings.rate ?? 0.95)));
-      utterance.pitch = 1;
+      utterance.pitch = Math.min(1.2, Math.max(0.5, 1 + Number(settings.pitch ?? -12) / 100));
       const voice = pickIndonesianVoice(synth.getVoices ? synth.getVoices() : []);
       if (voice) utterance.voice = voice;
       let settled = false;
@@ -213,6 +215,7 @@ function startMonitoring() {
   const recall = el('recall');
   const volume = el('volume');
   const rate = el('rate');
+  const pitch = el('pitch');
 
   let types = [];
   let selectedTypeId = new URLSearchParams(location.search).get('typeId') ||
@@ -228,7 +231,7 @@ function startMonitoring() {
     synth,
     createUtterance:text => new SpeechSynthesisUtterance(text),
     createAudio:url => new Audio(url),
-    getSettings:() => ({volume:Number(volume.value), rate:Number(rate.value)})
+    getSettings:() => ({volume:Number(volume.value), rate:Number(rate.value), pitch:Number(pitch.value)})
   });
   if (synth && 'onvoiceschanged' in synth) {
     synth.onvoiceschanged = () => pickIndonesianVoice(synth.getVoices());
