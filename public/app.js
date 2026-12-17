@@ -850,6 +850,64 @@ function statPanel(title, inner, note='') {
   return '<section class="panel stat-panel"><h2>'+escape(title)+'</h2>'
     + (note ? '<p class="sub">'+escape(note)+'</p>' : '') + inner + '</section>';
 }
+function snapshotSection(d, admin) {
+  const snap = d.snapshot;
+  const rows = list => (list || []).map(row => ({label:row.label ?? row.name, count:row.total}));
+  const head = `<div class="section-heading"><div><h2>Statistik resmi desa</h2>
+    <p class="sub">${snap
+      ? 'Sumber: '+escape(snap.source || 'data resmi desa')
+        +(snap.updatedAt ? ' · diperbarui '+escape(formatDate(snap.updatedAt)) : '')
+        +'. Angka gabungan resmi, tanpa data perorangan.'
+      : 'Belum ada snapshot statistik resmi. Petugas dapat memasukkannya dari data resmi desa (mis. OpenSID).'}</p></div>
+    ${admin ? '<div class="actions"><button type="button" class="secondary" id="editSnapshot">'
+      +(snap ? 'Perbarui snapshot' : 'Masukkan snapshot')+'</button></div>' : ''}</div>`;
+  if (!snap) return '<section class="panel stat-panel">'+head+'</section>';
+  const panel = (title,list) => list && list.length ? statPanel(title, barChart(rows(list))) : '';
+  return `<section class="panel stat-panel">${head}
+    <section class="stats" aria-label="Angka utama statistik resmi">
+      <article class="stat"><strong>${formatNumber(snap.total)}</strong><span>Total penduduk</span></article>
+      <article class="stat"><strong>${formatNumber(snap.male)}</strong><span>Laki-laki</span></article>
+      <article class="stat"><strong>${formatNumber(snap.female)}</strong><span>Perempuan</span></article>
+      <article class="stat"><strong>${formatNumber(snap.families)}</strong><span>Keluarga (KK)</span></article>
+    </section>
+    <div class="stat-grid">
+      ${panel('Penduduk per dusun', snap.dusun)}
+      ${panel('Kelompok umur', snap.ageGroups)}
+      ${panel('Pendidikan', snap.education)}
+      ${panel('Pekerjaan', snap.jobs)}
+      ${panel('Status kawin', snap.marital)}
+    </div>
+    ${snap.dusun && snap.dusun.length ? `<div class="table-wrap"><table class="warga-table">
+      <thead><tr><th>Dusun</th><th>Penduduk</th><th>Keluarga (KK)</th></tr></thead>
+      <tbody>${snap.dusun.map(row=>'<tr><td><strong>'+escape(row.name)+'</strong></td><td>'
+        +formatNumber(row.total)+'</td><td>'+formatNumber(row.families)+'</td></tr>').join('')}
+      </tbody></table></div>` : ''}
+    ${snap.notes && snap.notes.length
+      ? '<ul class="sub">'+snap.notes.map(note=>'<li>'+escape(note)+'</li>').join('')+'</ul>' : ''}
+  </section>`;
+}
+function snapshotForm() {
+  const current = statData?.snapshot || {
+    source:'OpenSID', updatedAt:new Date().toISOString().slice(0,10),
+    total:0, male:0, female:0, families:0,
+    dusun:[{name:'Nama dusun',total:0,families:0}],
+    ageGroups:[{label:'0–14 tahun',total:0}], education:[], jobs:[], marital:[], notes:[]};
+  openDialog('Snapshot statistik resmi desa', `<form>
+    <p class="sub">Tempel data gabungan dalam format JSON. Hanya angka ringkasan —
+    jangan masukkan nama atau NIK warga. Angka tidak boleh negatif.</p>
+    <label>Data snapshot (JSON)<textarea name="snapshot" rows="16" required>${
+      escape(JSON.stringify(current,null,2))}</textarea></label>
+    <p class="error" role="alert"></p><button>Simpan snapshot</button></form>`);
+  bindForm(dialog.querySelector('form'), async values => {
+    let parsed;
+    try { parsed = JSON.parse(values.snapshot); }
+    catch { throw new Error('JSON tidak valid. Periksa koma dan tanda kurungnya.'); }
+    await api('statistik/snapshot', parsed);
+    dialog.close();
+    notify('Snapshot statistik resmi disimpan.');
+    await showPage('statistik');
+  });
+}
 async function pageStatistik(box) {
   statData = await api('statistik');
   surveyData = isAdmin() ? await api('statistik/surveys') : null;
@@ -870,6 +928,10 @@ function renderStatistik(box) {
       ${admin ? '<button type="button" class="secondary" id="statDownloadCsv">Unduh CSV ringkasan</button>'
         + '<button type="button" class="secondary" id="statImportCsv">Impor CSV warga</button>' : ''}
     </div></div>
+    ${snapshotSection(d, admin)}
+    <div class="section-heading"><div><h2>Statistik data aplikasi</h2>
+      <p class="sub">Dihitung dari data yang terdaftar di aplikasi ini (warga, bantuan,
+      pengajuan). Terpisah dari statistik resmi di atas.</p></div></div>
     <section class="stats" aria-label="Angka utama desa">
       <article class="stat"><strong>${formatNumber(d.totalResidents)}</strong><span>Warga terdaftar</span></article>
       <article class="stat"><strong>${formatNumber(d.byDusun.length)}</strong><span>Dusun</span></article>
@@ -929,6 +991,8 @@ function renderStatistik(box) {
   if (download) download.onclick = downloadStatistikCsv;
   const importButton = box.querySelector('#statImportCsv');
   if (importButton) importButton.onclick = importResidentsCsvForm;
+  const editSnapshot = box.querySelector('#editSnapshot');
+  if (editSnapshot) editSnapshot.onclick = snapshotForm;
   const addTopic = box.querySelector('#addStatTopic');
   if (addTopic) addTopic.onclick = () => statTopicForm();
   for (const tab of box.querySelectorAll('[data-stat-topic]')) {
@@ -1145,8 +1209,18 @@ function csvCell(value) {
 }
 function downloadStatistikCsv() {
   const d = statData;
-  const lines = [['Statistik Desa', d.village],['Dibuat', d.generatedAt],[],
-    ['Ringkasan','Jumlah'],
+  const snap = d.snapshot;
+  const snapLines = snap ? [['Statistik resmi desa'],['Sumber',snap.source],['Diperbarui',snap.updatedAt],
+    ['Total penduduk',snap.total],['Laki-laki',snap.male],['Perempuan',snap.female],
+    ['Keluarga (KK)',snap.families],[],
+    ['Dusun','Penduduk','Keluarga (KK)'], ...snap.dusun.map(row=>[row.name,row.total,row.families]),[],
+    ['Kelompok umur','Jumlah'], ...snap.ageGroups.map(row=>[row.label,row.total]),[],
+    ['Pendidikan','Jumlah'], ...snap.education.map(row=>[row.label,row.total]),[],
+    ['Pekerjaan','Jumlah'], ...snap.jobs.map(row=>[row.label,row.total]),[],
+    ['Status kawin','Jumlah'], ...snap.marital.map(row=>[row.label,row.total]),[],
+    ...snap.notes.map(note=>['Catatan',note]),[]] : [];
+  const lines = [['Statistik Desa', d.village],['Dibuat', d.generatedAt],[], ...snapLines,
+    ['Statistik data aplikasi'],['Ringkasan','Jumlah'],
     ['Warga terdaftar',d.totalResidents],['Laki-laki',d.gender.male],['Perempuan',d.gender.female],
     ['Penerima bantuan',d.bantuan.reduce((sum,item)=>sum+item.recipients,0)],
     ['Pengajuan surat',d.requests.total],
