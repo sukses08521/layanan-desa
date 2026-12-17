@@ -8,13 +8,13 @@ const database = new URL('demo.json', directory);
 const remoteConfigured = Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY);
 if (!remoteConfigured) mkdirSync(directory, {recursive:true});
 const citizen = {nik:'0000000000000001', name:'Rina Pratama', address:'Dusun Melati, RT 002/RW 001',
-  photo:'', birthPlace:'', birthDate:'', gender:'Perempuan', rt:'002', rw:'001', dusun:'Dusun Melati'};
+  photo:'', birthPlace:'', birthDate:'', gender:'Perempuan', rt:'002', rw:'001', dusun:'Dusun Melati', job:'', education:''};
 const services = [
   {id:'domisili', code:'SKD', name:'Surat Keterangan Domisili', icon:'⌂', description:'Keterangan tempat tinggal warga', purposes:['Administrasi pekerjaan','Pendaftaran sekolah','Administrasi lainnya']},
   {id:'usaha', code:'SKU', name:'Surat Keterangan Usaha', icon:'▣', description:'Keterangan usaha yang dijalankan warga', purposes:['Administrasi usaha','Pengajuan pembiayaan','Administrasi lainnya']},
   {id:'pengantar', code:'SKP', name:'Surat Pengantar', icon:'↗', description:'Pengantar untuk keperluan administrasi', purposes:['Administrasi kependudukan','Pendaftaran sekolah','Administrasi lainnya']}
 ];
-const announcementCategories = ['Berita Desa','Himbauan','Informasi Penting','Pengumuman'];
+const announcementCategories = ['Berita Desa','Himbauan','Informasi Penting','Pengumuman','Buletin'];
 /* Bantuan desa: jenis bantuan (PKH bawaan), daftar penerima per jenis,
    dan antrian online per periode tanggal pengambilan. */
 const defaultBantuanType = () => ({
@@ -37,6 +37,102 @@ function normalizeBantuanType(item) {
     },
     created: item?.created || new Date().toISOString(),
     updated: item?.updated || item?.created || new Date().toISOString()
+  };
+}
+/* Statistik Desa (semangat Desa Cantik / Desa Cinta Statistik): topik data
+   potensi bebas yang dientri petugas, mis. UMKM, pohon kelengkeng,
+   sayuran, stunting. Entri adalah data potensi publik (nama usaha/titik),
+   bukan data pribadi warga. Koordinat opsional untuk peta tematik. */
+function normalizeStatEntry(item) {
+  const lat = Number(item?.lat), lng = Number(item?.lng);
+  const hasCoord = Number.isFinite(lat) && Number.isFinite(lng) &&
+    lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && item?.lat !== '' && item?.lng !== '' &&
+    item?.lat !== null && item?.lng !== null && item?.lat !== undefined && item?.lng !== undefined;
+  const value = Number(item?.value);
+  return {
+    id: item?.id || randomUUID(),
+    name: typeof item?.name === 'string' ? item.name.trim() : '',
+    dusun: typeof item?.dusun === 'string' ? item.dusun.trim() : '',
+    rt: typeof item?.rt === 'string' ? item.rt : '',
+    rw: typeof item?.rw === 'string' ? item.rw : '',
+    value: Number.isFinite(value) && value >= 0 ? value : 0,
+    note: typeof item?.note === 'string' ? item.note : '',
+    lat: hasCoord ? lat : null,
+    lng: hasCoord ? lng : null,
+    created: item?.created || new Date().toISOString(),
+    updated: item?.updated || item?.created || new Date().toISOString()
+  };
+}
+function normalizeStatTopic(item) {
+  return {
+    id: item?.id || randomUUID(),
+    name: typeof item?.name === 'string' && item.name.trim() ? item.name.trim() : 'Topik statistik',
+    unit: typeof item?.unit === 'string' ? item.unit.trim() : '',
+    description: typeof item?.description === 'string' ? item.description : '',
+    entries: (Array.isArray(item?.entries) ? item.entries : []).map(normalizeStatEntry)
+      .filter(entry => entry.name),
+    created: item?.created || new Date().toISOString(),
+    updated: item?.updated || item?.created || new Date().toISOString()
+  };
+}
+
+/* Catatan pendataan kuesioner per blok (ide struktur blok Desa Cantik
+   Wonosobo, ditulis ulang): Blok I identitas kepala keluarga, Blok II
+   anggota, Blok III perumahan, Blok IV usaha/potensi. Catatan perorangan
+   khusus petugas; warga hanya melihat agregatnya di statistik. */
+const surveyOptions = {
+  housingStatus:['Milik sendiri','Sewa/kontrak','Menumpang','Rumah dinas','Lainnya'],
+  waterSource:['PDAM','Sumur bor','Sumur gali','Mata air','Sungai','Air hujan','Lainnya'],
+  toilet:['Jamban sendiri','Jamban bersama','Jamban umum','Tidak ada jamban']
+};
+function normalizeSurveyRecord(item) {
+  const pick = (value, options) => options.includes(value) ? value : '';
+  const members = Math.round(Number(item?.members));
+  return {
+    id: item?.id || randomUUID(),
+    headName: typeof item?.headName === 'string' ? item.headName.trim() : '',
+    dusun: typeof item?.dusun === 'string' ? item.dusun.trim() : '',
+    rt: typeof item?.rt === 'string' ? item.rt : '',
+    rw: typeof item?.rw === 'string' ? item.rw : '',
+    members: Number.isFinite(members) && members >= 1 && members <= 50 ? members : 1,
+    education: typeof item?.education === 'string' ? item.education : '',
+    job: typeof item?.job === 'string' ? item.job : '',
+    housingStatus: pick(item?.housingStatus, surveyOptions.housingStatus),
+    waterSource: pick(item?.waterSource, surveyOptions.waterSource),
+    toilet: pick(item?.toilet, surveyOptions.toilet),
+    business: typeof item?.business === 'string' ? item.business : '',
+    note: typeof item?.note === 'string' ? item.note : '',
+    created: item?.created || new Date().toISOString(),
+    updated: item?.updated || item?.created || new Date().toISOString()
+  };
+}
+function parseSurveyRecord(body, existing) {
+  const headName = field(body.headName,120);
+  if (!headName) problem(400,'Blok I: nama kepala keluarga wajib diisi.');
+  const members = Math.round(Number(body.members));
+  if (!Number.isFinite(members) || members < 1 || members > 50) problem(400,'Blok II: jumlah anggota keluarga harus 1–50.');
+  const pick = (value, options, label) => {
+    const text = field(value,60);
+    if (text && !options.includes(text)) problem(400,label+' tidak valid.');
+    return text;
+  };
+  const rt = field(body.rt,3).replace(/\D/g,''), rw = field(body.rw,3).replace(/\D/g,'');
+  return {
+    id: existing ? existing.id : randomUUID(),
+    headName,
+    dusun: field(body.dusun,80),
+    rt: rt ? rt.padStart(3,'0') : '',
+    rw: rw ? rw.padStart(3,'0') : '',
+    members,
+    education: field(body.education,80),
+    job: field(body.job,80),
+    housingStatus: pick(body.housingStatus, surveyOptions.housingStatus, 'Blok III: status rumah'),
+    waterSource: pick(body.waterSource, surveyOptions.waterSource, 'Blok III: sumber air'),
+    toilet: pick(body.toilet, surveyOptions.toilet, 'Blok III: jamban'),
+    business: field(body.business,160),
+    note: field(body.note,500),
+    created: existing ? existing.created : new Date().toISOString(),
+    updated: new Date().toISOString()
   };
 }
 const defaultProfile = () => ({name:'Desa Contoh', district:'', regency:'', address:'', phone:'', email:'', headName:'', logo:''});
@@ -91,12 +187,14 @@ function save(next) {
 }
 const seed = () => ({residents:[citizen], accounts:[account(citizen.nik,citizen.name,'warga','WargaDemo2026'),account('admin','Petugas Desa','admin','PetugasDemo2026')], requests:[],
   profile:defaultProfile(), settings:defaultSettings(), announcements:[], culture:[], dusun:['Dusun Melati'],
-  bantuanTypes:[defaultBantuanType()], bantuanRecipients:[], bantuanQueues:[]});
+  bantuanTypes:[defaultBantuanType()], bantuanRecipients:[], bantuanQueues:[], statTopics:[], surveyRecords:[]});
 
 /* Migrasi lunak: data lama (residents hanya nik/name/address, tanpa
    profil/pengumuman/dll) dilengkapi field baru tanpa menghapus apa pun. */
 function normalizeResident(item) {
-  const resident = {photo:'', birthPlace:'', birthDate:'', gender:'', rt:'', rw:'', dusun:'', address:'', ...item};
+  const resident = {photo:'', birthPlace:'', birthDate:'', gender:'', rt:'', rw:'', dusun:'', address:'', job:'', education:'', ...item};
+  resident.job = typeof resident.job === 'string' ? resident.job : '';
+  resident.education = typeof resident.education === 'string' ? resident.education : '';
   if (!resident.dusun || !resident.rt || !resident.rw) {
     const match = String(resident.address || '').match(/^(?:Dusun\s+[^,]+)?\s*,?\s*RT\s*(\d+)\s*\/\s*RW\s*(\d+)/i);
     const dusunMatch = String(resident.address || '').match(/Dusun\s+[^,]+/i);
@@ -131,6 +229,9 @@ function normalize(state) {
     .filter(item => item && typeIds.has(item.typeId) && residentNiks.has(item.nik));
   next.bantuanQueues = (Array.isArray(next.bantuanQueues) ? next.bantuanQueues : [])
     .filter(item => item && typeIds.has(item.typeId) && residentNiks.has(item.nik));
+  // Migrasi lunak statistik: data lama belum punya topik -> kosong.
+  next.statTopics = (Array.isArray(next.statTopics) ? next.statTopics : []).map(normalizeStatTopic);
+  next.surveyRecords = (Array.isArray(next.surveyRecords) ? next.surveyRecords : []).map(normalizeSurveyRecord);
   return next;
 }
 
@@ -369,7 +470,9 @@ function parseResident(body, existing) {
     gender,
     rt: rt === '000' ? '' : rt,
     rw: rw === '000' ? '' : rw,
-    dusun
+    dusun,
+    job: field(body.job,80),
+    education: field(body.education,80)
   };
 }
 function withDusun(state, name) {
@@ -501,6 +604,158 @@ function queueStatusSummary(type) {
   };
 }
 
+/* ===== Statistik Desa =====
+   Agregat dihitung otomatis dari data yang sudah ada (warga, bantuan,
+   pengajuan) agar petugas tidak mengisi dua kali. Yang dikirim ke warga
+   hanya angka gabungan: tidak ada NIK/nama perorangan. Topik potensi
+   (statTopics) dientri petugas dan memang untuk ditampilkan. */
+const ageGroups = [[0,14,'0–14 tahun'],[15,24,'15–24 tahun'],[25,34,'25–34 tahun'],
+  [35,44,'35–44 tahun'],[45,54,'45–54 tahun'],[55,64,'55–64 tahun'],[65,999,'65 tahun ke atas']];
+function ageOf(birthDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(birthDate || '')) return null;
+  const born = new Date(birthDate+'T00:00:00Z');
+  const now = new Date();
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  const monthDiff = now.getUTCMonth() - born.getUTCMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < born.getUTCDate())) age--;
+  return age >= 0 && age <= 130 ? age : null;
+}
+function countBy(list, keyFn) {
+  const map = new Map();
+  for (const item of list) {
+    const key = keyFn(item);
+    map.set(key, (map.get(key) || 0) + 1);
+  }
+  return [...map.entries()].map(([label,count]) => ({label,count}))
+    .sort((a,b) => b.count - a.count || String(a.label).localeCompare(String(b.label),'id'));
+}
+function buildStatistics() {
+  const residents = data.residents;
+  const recipientNiks = new Set(data.bantuanRecipients.map(item => item.nik));
+  const areaRow = list => ({
+    total: list.length,
+    male: list.filter(item => item.gender === 'Laki-laki').length,
+    female: list.filter(item => item.gender === 'Perempuan').length,
+    bantuanRecipients: list.filter(item => recipientNiks.has(item.nik)).length
+  });
+  const dusunNames = [...new Set([...data.dusun, ...residents.map(item => item.dusun).filter(Boolean)])];
+  const byDusun = dusunNames.map(dusun => ({dusun, ...areaRow(residents.filter(item => item.dusun === dusun))}));
+  const noDusun = residents.filter(item => !item.dusun);
+  if (noDusun.length) byDusun.push({dusun:'Belum diisi', ...areaRow(noDusun)});
+  const rtMap = new Map();
+  for (const item of residents) {
+    const key = [item.dusun || 'Belum diisi', item.rt || '-', item.rw || '-'].join('|');
+    if (!rtMap.has(key)) rtMap.set(key, []);
+    rtMap.get(key).push(item);
+  }
+  const byRtRw = [...rtMap.entries()].map(([key,list]) => {
+    const [dusun,rt,rw] = key.split('|');
+    return {dusun, rt, rw, ...areaRow(list)};
+  }).sort((a,b) => a.dusun.localeCompare(b.dusun,'id') || a.rw.localeCompare(b.rw) || a.rt.localeCompare(b.rt));
+  const ages = residents.map(item => ageOf(item.birthDate));
+  const topics = data.statTopics.map(topic => {
+    const byTopicDusun = new Map();
+    for (const entry of topic.entries) {
+      const key = entry.dusun || 'Belum diisi';
+      const row = byTopicDusun.get(key) || {label:key, entries:0, value:0};
+      row.entries++; row.value += entry.value;
+      byTopicDusun.set(key, row);
+    }
+    return {...topic,
+      entryCount: topic.entries.length,
+      totalValue: topic.entries.reduce((sum,entry) => sum + entry.value, 0),
+      withCoordinates: topic.entries.filter(entry => entry.lat !== null && entry.lng !== null).length,
+      byDusun: [...byTopicDusun.values()].sort((a,b) => b.value - a.value || b.entries - a.entries)};
+  });
+  return {
+    generatedAt: new Date().toISOString(),
+    village: data.profile.name,
+    totalResidents: residents.length,
+    gender: {
+      male: residents.filter(item => item.gender === 'Laki-laki').length,
+      female: residents.filter(item => item.gender === 'Perempuan').length,
+      unknown: residents.filter(item => !['Laki-laki','Perempuan'].includes(item.gender)).length
+    },
+    ageGroups: [...ageGroups.map(([min,max,label]) => ({label,
+        count: ages.filter(age => age !== null && age >= min && age <= max).length})),
+      {label:'Tanggal lahir belum diisi', count: ages.filter(age => age === null).length}],
+    byDusun, byRtRw,
+    jobs: countBy(residents, item => item.job?.trim() || 'Belum diisi'),
+    education: countBy(residents, item => item.education?.trim() || 'Belum diisi'),
+    bantuan: data.bantuanTypes.map(type => ({id:type.id, name:type.name,
+      recipients: new Set(data.bantuanRecipients.filter(item => item.typeId === type.id).map(item => item.nik)).size})),
+    requests: {
+      total: data.requests.length,
+      byStatus: ['pending','approved','rejected'].map(status => ({status,
+        label:{pending:'Menunggu verifikasi',approved:'Disetujui',rejected:'Ditolak'}[status],
+        count:data.requests.filter(item => item.status === status).length})),
+      byService: services.map(service => {
+        const list = data.requests.filter(item => item.service === service.id);
+        return {id:service.id, name:service.name, total:list.length,
+          pending:list.filter(item => item.status === 'pending').length,
+          approved:list.filter(item => item.status === 'approved').length,
+          rejected:list.filter(item => item.status === 'rejected').length};
+      })
+    },
+    survey: {
+      total: data.surveyRecords.length,
+      totalMembers: data.surveyRecords.reduce((sum,item) => sum + item.members, 0),
+      housingStatus: countBy(data.surveyRecords, item => item.housingStatus || 'Belum diisi'),
+      waterSource: countBy(data.surveyRecords, item => item.waterSource || 'Belum diisi'),
+      toilet: countBy(data.surveyRecords, item => item.toilet || 'Belum diisi'),
+      withBusiness: data.surveyRecords.filter(item => item.business.trim()).length
+    },
+    topics
+  };
+}
+function parseStatTopic(body, existing) {
+  const name = field(body.name,80);
+  if (!name) problem(400,'Nama topik statistik wajib diisi.');
+  const duplicate = data.statTopics.some(item =>
+    item.id !== existing?.id && item.name.toLowerCase() === name.toLowerCase());
+  if (duplicate) problem(409,'Topik statistik dengan nama itu sudah ada.');
+  return {
+    id: existing ? existing.id : randomUUID(),
+    name,
+    unit: field(body.unit,40),
+    description: field(body.description,1000),
+    entries: existing ? existing.entries : [],
+    created: existing ? existing.created : new Date().toISOString(),
+    updated: new Date().toISOString()
+  };
+}
+function parseStatEntry(body, existing) {
+  const name = field(body.name,120);
+  if (!name) problem(400,'Nama entri wajib diisi, mis. nama usaha atau titik data.');
+  const valueRaw = body.value === '' || body.value === undefined || body.value === null ? 0 : Number(body.value);
+  if (!Number.isFinite(valueRaw) || valueRaw < 0 || valueRaw > 1000000000) {
+    problem(400,'Jumlah/nilai harus angka 0 atau lebih.');
+  }
+  const latRaw = field(body.lat,30), lngRaw = field(body.lng,30);
+  let lat = null, lng = null;
+  if (latRaw || lngRaw) {
+    lat = Number(latRaw.replace(',','.')); lng = Number(lngRaw.replace(',','.'));
+    if (!latRaw || !lngRaw || !Number.isFinite(lat) || !Number.isFinite(lng) ||
+        lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      problem(400,'Koordinat tidak valid. Isi lintang dan bujur sekaligus, mis. -6.200000 dan 106.816666, atau kosongkan keduanya.');
+    }
+  }
+  const rt = field(body.rt,3).replace(/\D/g,'');
+  const rw = field(body.rw,3).replace(/\D/g,'');
+  return {
+    id: existing ? existing.id : randomUUID(),
+    name,
+    dusun: field(body.dusun,80),
+    rt: rt ? rt.padStart(3,'0') : '',
+    rw: rw ? rw.padStart(3,'0') : '',
+    value: valueRaw,
+    note: field(body.note,500),
+    lat, lng,
+    created: existing ? existing.created : new Date().toISOString(),
+    updated: new Date().toISOString()
+  };
+}
+
 /* Versi APK warga terbaru; naikkan tiap APK baru ditaruh di public/. */
 const appVersionInfo = {versionCode:8, versionName:'1.7', apkUrl:'/layanan-desa-warga.apk',
   notes:'Notifikasi kini tampil di notifikasi perangkat HP.'};
@@ -575,6 +830,33 @@ function buildDeviceNotifications(user, installedVersionCode) {
       body:appVersionInfo.notes, time:new Date().toISOString(), page:'pengaturan', action:'update'});
   }
   return items.sort((a,b) => String(b.time).localeCompare(String(a.time))).slice(0,50);
+}
+
+
+/* Pengurai CSV sederhana: mendukung koma atau titik koma, tanda kutip
+   ganda, dan baris baru di dalam kutip. */
+function parseCsv(text) {
+  const source = text.replace(/^\uFEFF/, '');
+  const firstLine = source.split(/\r?\n/,1)[0] || '';
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (quoted) {
+      if (ch === '"' && source[i+1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === delimiter) { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && source[i+1] === '\n') i++;
+      row.push(cell); cell = '';
+      rows.push(row); row = [];
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
 }
 
 async function handler(req,res) {
@@ -985,6 +1267,137 @@ async function handler(req,res) {
         finishedAt: status === 'selesai' ? now : existing.finishedAt};
       await commit({...data,bantuanQueues:data.bantuanQueues.map(item => item.id === updated.id ? updated : item)});
       return json(res,200,publicQueue(updated));
+    }
+    /* Statistik Desa: warga login boleh melihat agregat + data potensi;
+       menulis topik/entri khusus petugas. Tanpa login sudah ditolak 401
+       di atas, sama seperti endpoint lain. */
+    if (method === 'GET' && path === '/api/statistik') {
+      return json(res,200,buildStatistics());
+    }
+    if (method === 'POST' && path === '/api/statistik/topics') {
+      requireAdmin(user);
+      const item = parseStatTopic(await readBody(req), null);
+      await commit({...data,statTopics:[...data.statTopics,item]});
+      return json(res,201,item);
+    }
+    const statEntryMatch = path.match(/^\/api\/statistik\/topics\/([a-f0-9-]+)\/entries(?:\/([a-f0-9-]+)(\/delete)?)?$/);
+    if (method === 'POST' && statEntryMatch) {
+      requireAdmin(user);
+      const topic = data.statTopics.find(item => item.id === statEntryMatch[1]);
+      if (!topic) problem(404,'Topik statistik tidak ditemukan.');
+      let entries;
+      if (!statEntryMatch[2]) {
+        const entry = parseStatEntry(await readBody(req), null);
+        entries = [...topic.entries, entry];
+        await commit({...data,statTopics:data.statTopics.map(item =>
+          item.id === topic.id ? {...item,entries,updated:new Date().toISOString()} : item)});
+        return json(res,201,entry);
+      }
+      const existing = topic.entries.find(item => item.id === statEntryMatch[2]);
+      if (!existing) problem(404,'Entri statistik tidak ditemukan.');
+      if (statEntryMatch[3]) {
+        entries = topic.entries.filter(item => item.id !== existing.id);
+        await commit({...data,statTopics:data.statTopics.map(item =>
+          item.id === topic.id ? {...item,entries,updated:new Date().toISOString()} : item)});
+        return json(res,200,{ok:true});
+      }
+      const entry = parseStatEntry(await readBody(req), existing);
+      entries = topic.entries.map(item => item.id === entry.id ? entry : item);
+      await commit({...data,statTopics:data.statTopics.map(item =>
+        item.id === topic.id ? {...item,entries,updated:new Date().toISOString()} : item)});
+      return json(res,200,entry);
+    }
+    const statTopicMatch = path.match(/^\/api\/statistik\/topics\/([a-f0-9-]+)(\/delete)?$/);
+    if (method === 'POST' && statTopicMatch) {
+      requireAdmin(user);
+      const existing = data.statTopics.find(item => item.id === statTopicMatch[1]);
+      if (!existing) problem(404,'Topik statistik tidak ditemukan.');
+      if (statTopicMatch[2]) {
+        await commit({...data,statTopics:data.statTopics.filter(item => item.id !== existing.id)});
+        return json(res,200,{ok:true});
+      }
+      const item = parseStatTopic(await readBody(req), existing);
+      await commit({...data,statTopics:data.statTopics.map(entry => entry.id === item.id ? item : entry)});
+      return json(res,200,item);
+    }
+
+    /* Impor CSV data warga (petugas): kolom nik,nama,tanggal_lahir,
+       jenis_kelamin,dusun,rt,rw,pekerjaan,pendidikan. NIK yang sudah
+       terdaftar dilewati; baris gagal dilaporkan per baris. */
+    if (method === 'POST' && path === '/api/residents/import') {
+      requireAdmin(user);
+      const body = await readBody(req);
+      const csv = typeof body.csv === 'string' ? body.csv : '';
+      if (!csv.trim()) problem(400,'Isi CSV kosong. Pilih berkas CSV terlebih dahulu.');
+      if (csv.length > 600000) problem(413,'Berkas CSV terlalu besar. Bagi menjadi beberapa berkas.');
+      const rows = parseCsv(csv);
+      if (rows.length < 2) problem(400,'CSV harus berisi baris judul dan minimal satu baris data.');
+      const header = rows[0].map(cell => cell.trim().toLowerCase().replace(/\s+/g,'_'));
+      const col = name => header.indexOf(name);
+      if (col('nik') < 0 || col('nama') < 0) problem(400,'Baris judul CSV wajib memuat kolom nik dan nama.');
+      if (rows.length - 1 > 1000) problem(413,'Maksimal 1000 baris data per impor.');
+      const existingNiks = new Set(data.residents.map(item => item.nik));
+      const imported = [], duplicates = [], failed = [];
+      const cell = (row, name) => { const i = col(name); return i >= 0 ? String(row[i] ?? '').trim() : ''; };
+      rows.slice(1).forEach((row, index) => {
+        const line = index + 2;
+        if (!row.some(value => String(value).trim())) return;
+        const nik = cell(row,'nik').replace(/\D/g,'');
+        const name = cell(row,'nama');
+        if (!/^\d{16}$/.test(nik)) { failed.push({line, reason:'NIK harus 16 digit angka.'}); return; }
+        if (!name) { failed.push({line, reason:'Nama kosong.'}); return; }
+        if (existingNiks.has(nik)) { duplicates.push({line, nik, name}); return; }
+        const birthDate = cell(row,'tanggal_lahir');
+        if (birthDate && !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+          failed.push({line, reason:'Tanggal lahir harus format YYYY-MM-DD.'}); return;
+        }
+        let gender = cell(row,'jenis_kelamin');
+        if (/^(l|laki-laki|laki)$/i.test(gender)) gender = 'Laki-laki';
+        else if (/^(p|perempuan)$/i.test(gender)) gender = 'Perempuan';
+        else if (gender) { failed.push({line, reason:'Jenis kelamin harus Laki-laki atau Perempuan.'}); return; }
+        const dusun = cell(row,'dusun').slice(0,80);
+        const rtRaw = cell(row,'rt').replace(/\D/g,''), rwRaw = cell(row,'rw').replace(/\D/g,'');
+        const rt = rtRaw ? rtRaw.padStart(3,'0') : '', rw = rwRaw ? rwRaw.padStart(3,'0') : '';
+        imported.push(normalizeResident({
+          nik, name:name.slice(0,160), birthDate, gender, dusun, rt, rw,
+          address:[dusun, rt || rw ? 'RT '+(rt||'-')+'/RW '+(rw||'-') : ''].filter(Boolean).join(', '),
+          job:cell(row,'pekerjaan').slice(0,80), education:cell(row,'pendidikan').slice(0,80),
+          photo:'', birthPlace:''
+        }));
+        existingNiks.add(nik);
+      });
+      let dusun = data.dusun;
+      for (const resident of imported) dusun = withDusun({dusun}, resident.dusun);
+      if (imported.length) await commit({...data, residents:[...data.residents, ...imported], dusun});
+      return json(res,200,{imported:imported.length, duplicates, failed,
+        totalRows:rows.length-1});
+    }
+    /* Catatan pendataan kuesioner: daftar dan CRUD khusus petugas. */
+    if (method === 'GET' && path === '/api/statistik/surveys') {
+      requireAdmin(user);
+      return json(res,200,{surveys:[...data.surveyRecords].sort((a,b) =>
+        String(b.created).localeCompare(String(a.created))), options:surveyOptions});
+    }
+    if (method === 'POST' && path === '/api/statistik/surveys') {
+      requireAdmin(user);
+      const item = parseSurveyRecord(await readBody(req), null);
+      await commit({...data, surveyRecords:[item, ...data.surveyRecords],
+        dusun:withDusun(data, item.dusun)});
+      return json(res,201,item);
+    }
+    const surveyMatch = path.match(/^\/api\/statistik\/surveys\/([a-f0-9-]+)(\/delete)?$/);
+    if (method === 'POST' && surveyMatch) {
+      requireAdmin(user);
+      const existing = data.surveyRecords.find(item => item.id === surveyMatch[1]);
+      if (!existing) problem(404,'Catatan pendataan tidak ditemukan.');
+      if (surveyMatch[2]) {
+        await commit({...data, surveyRecords:data.surveyRecords.filter(item => item.id !== existing.id)});
+        return json(res,200,{ok:true});
+      }
+      const item = parseSurveyRecord(await readBody(req), existing);
+      await commit({...data, surveyRecords:data.surveyRecords.map(entry => entry.id === item.id ? item : entry),
+        dusun:withDusun(data, item.dusun)});
+      return json(res,200,item);
     }
     if (method === 'GET' && path === '/api/requests') {
       return json(res,200,data.requests.filter(item => admin || item.resident.nik === user.nik));
