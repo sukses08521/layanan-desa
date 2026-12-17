@@ -76,6 +76,90 @@ function normalizeStatTopic(item) {
   };
 }
 
+/* Snapshot statistik resmi desa (Desa Cantik): angka gabungan dari
+   sumber resmi di luar aplikasi, mis. ekspor tersensor OpenSID.
+   Ditampilkan sebagai statistik utama berlabel sumber+tanggal, terpisah
+   dari statistik data aplikasi. Tanpa data perorangan sama sekali. */
+const snapshotGroups = ['ageGroups','education','jobs','marital'];
+function snapshotCount(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 0 && n <= 10000000 ? n : null;
+}
+function normalizeSnapshotRows(rows, withFamilies=false) {
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0,60).map(row => {
+    const label = typeof (row?.label ?? row?.name) === 'string'
+      ? (row.label ?? row.name).trim().slice(0,80) : '';
+    const total = snapshotCount(row?.total);
+    if (!label || total === null) return null;
+    const out = withFamilies ? {name:label,total} : {label,total};
+    if (withFamilies) out.families = snapshotCount(row?.families) ?? 0;
+    return out;
+  }).filter(Boolean);
+}
+function normalizeStatistikSnapshot(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+  const total = snapshotCount(item.total);
+  if (total === null) return null;
+  const snapshot = {
+    source: typeof item.source === 'string' ? item.source.trim().slice(0,160) : '',
+    updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt.slice(0,40) : '',
+    total,
+    male: snapshotCount(item.male) ?? 0,
+    female: snapshotCount(item.female) ?? 0,
+    families: snapshotCount(item.families) ?? 0,
+    dusun: normalizeSnapshotRows(item.dusun, true),
+    notes: (Array.isArray(item.notes) ? item.notes : []).slice(0,20)
+      .map(note => typeof note === 'string' ? note.trim().slice(0,300) : '').filter(Boolean)
+  };
+  for (const key of snapshotGroups) snapshot[key] = normalizeSnapshotRows(item[key]);
+  return snapshot;
+}
+function parseStatistikSnapshot(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    problem(400,'Snapshot harus berupa objek JSON.');
+  const need = (value,label) => {
+    const n = snapshotCount(value);
+    if (n === null) problem(400,label+' harus angka 0 atau lebih.');
+    return n;
+  };
+  const rows = (value,label,withFamilies=false) => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) problem(400,label+' harus berupa daftar.');
+    if (value.length > 60) problem(400,label+' maksimal 60 baris.');
+    return value.map((row,index) => {
+      const name = field(row?.label ?? row?.name,80);
+      if (!name) problem(400,label+' baris '+(index+1)+': label wajib diisi (maks 80 huruf).');
+      const out = withFamilies ? {name,total:need(row?.total,label+' "'+name+'"')}
+        : {label:name,total:need(row?.total,label+' "'+name+'"')};
+      if (withFamilies) out.families = row?.families === undefined ? 0
+        : need(row.families,label+' "'+name+'" (KK)');
+      return out;
+    });
+  };
+  const notes = body.notes === undefined ? [] : body.notes;
+  if (!Array.isArray(notes) || notes.length > 20 ||
+      notes.some(note => typeof note !== 'string' || note.length > 300))
+    problem(400,'Catatan snapshot maksimal 20 baris, tiap baris maks 300 huruf.');
+  const updatedAt = field(body.updatedAt,40);
+  if (updatedAt && Number.isNaN(Date.parse(updatedAt)))
+    problem(400,'Tanggal snapshot tidak valid. Gunakan format YYYY-MM-DD.');
+  return {
+    source: field(body.source,160),
+    updatedAt,
+    total: need(body.total,'Total penduduk'),
+    male: body.male === undefined ? 0 : need(body.male,'Laki-laki'),
+    female: body.female === undefined ? 0 : need(body.female,'Perempuan'),
+    families: body.families === undefined ? 0 : need(body.families,'Jumlah KK'),
+    dusun: rows(body.dusun,'Dusun',true),
+    ageGroups: rows(body.ageGroups,'Kelompok umur'),
+    education: rows(body.education,'Pendidikan'),
+    jobs: rows(body.jobs,'Pekerjaan'),
+    marital: rows(body.marital,'Status kawin'),
+    notes: notes.map(note => note.trim()).filter(Boolean)
+  };
+}
+
 /* Catatan pendataan kuesioner per blok (ide struktur blok Desa Cantik
    Wonosobo, ditulis ulang): Blok I identitas kepala keluarga, Blok II
    anggota, Blok III perumahan, Blok IV usaha/potensi. Catatan perorangan
@@ -232,6 +316,8 @@ function normalize(state) {
   // Migrasi lunak statistik: data lama belum punya topik -> kosong.
   next.statTopics = (Array.isArray(next.statTopics) ? next.statTopics : []).map(normalizeStatTopic);
   next.surveyRecords = (Array.isArray(next.surveyRecords) ? next.surveyRecords : []).map(normalizeSurveyRecord);
+  // Migrasi lunak snapshot statistik resmi: data lama belum punya -> null.
+  next.statistikSnapshot = normalizeStatistikSnapshot(next.statistikSnapshot);
   return next;
 }
 
@@ -668,6 +754,7 @@ function buildStatistics() {
       byDusun: [...byTopicDusun.values()].sort((a,b) => b.value - a.value || b.entries - a.entries)};
   });
   return {
+    snapshot: data.statistikSnapshot || null,
     generatedAt: new Date().toISOString(),
     village: data.profile.name,
     totalResidents: residents.length,
@@ -1273,6 +1360,12 @@ async function handler(req,res) {
        di atas, sama seperti endpoint lain. */
     if (method === 'GET' && path === '/api/statistik') {
       return json(res,200,buildStatistics());
+    }
+    if (method === 'POST' && path === '/api/statistik/snapshot') {
+      requireAdmin(user);
+      const snapshot = parseStatistikSnapshot(await readBody(req));
+      await commit({...data,statistikSnapshot:snapshot});
+      return json(res,200,snapshot);
     }
     if (method === 'POST' && path === '/api/statistik/topics') {
       requireAdmin(user);
