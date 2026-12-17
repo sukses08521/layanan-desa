@@ -150,6 +150,22 @@ function loadNotifRead() {
 function saveNotifRead() {
   try { localStorage.setItem(notifStorageKey(), JSON.stringify([...notifReadIds].slice(-200))); } catch {}
 }
+/* Jembatan notifikasi perangkat Android (hanya ada di aplikasi HP). */
+function deviceNotifBridge() {
+  try {
+    const bridge = window.LayananDesaApp;
+    return bridge && typeof bridge.getDeviceNotificationsEnabled === 'function' ? bridge : null;
+  } catch { return null; }
+}
+function pageFromHash() {
+  const match = String(location.hash || '').match(/halaman=([a-z]+)/);
+  const allowed = ['dashboard','pengajuan','status','layanan','profil','pengumuman','bantuan','warga','kearifan','pengaturan'];
+  return match && allowed.includes(match[1]) ? match[1] : null;
+}
+window.addEventListener('hashchange', () => {
+  const target = pageFromHash();
+  if (target && user) showPage(target).catch(error => notify(error.message));
+});
 function installedVersionCode() {
   try { return window.LayananDesaApp?.getVersionCode?.(); } catch { return undefined; }
 }
@@ -328,7 +344,7 @@ async function startApp() {
     + ' <button class="secondary" id="logout">Keluar</button>'
     + '<button class="icon-button header-settings" id="headerSettings" aria-label="Pengaturan" title="Pengaturan">'+navIcons.pengaturan+'</button>';
   document.querySelector('#logout').onclick = async () => {
-    try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
+    try { await api('logout',{}); try { window.LayananDesaApp?.onLoggedOut?.(); } catch {} login(); } catch (error) { notify(error.message); }
   };
   const headerSettings = document.querySelector('#headerSettings');
   if (headerSettings) headerSettings.onclick = event => {
@@ -344,7 +360,8 @@ async function startApp() {
   };
   document.querySelector('#notifPanel').onclick = event => event.stopPropagation();
   renderShell();
-  await showPage('dashboard');
+  try { window.LayananDesaApp?.onLoggedIn?.(); } catch {}
+  await showPage(pageFromHash() || 'dashboard');
   await refresh();
   loadNotificationSources().catch(() => {});
   clearInterval(timer);
@@ -1110,6 +1127,10 @@ function pagePengaturan(box) {
         <label>Kata sandi baru<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required><small>Minimal 8 karakter.</small></label>
         <label>Ulangi kata sandi baru<input name="repeatPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
         <p class="error" role="alert"></p><button>Ganti kata sandi</button></form></section>
+    ${deviceNotifBridge() ? `<section class="panel"><h2>Notifikasi perangkat</h2>
+      <p class="sub">Pengumuman, status pengajuan, dan panggilan antrian tampil di notifikasi HP, walau aplikasi sedang tertutup. Selama aktif ada notifikasi kecil "Layanan Desa aktif" dan aplikasi memeriksa kabar baru tiap sekitar 30 detik.</p>
+      <label style="display:flex;gap:.6rem;align-items:center"><input type="checkbox" id="deviceNotifToggle" style="width:auto"> Tampilkan notifikasi di perangkat ini</label>
+      <p class="sub" id="deviceNotifStatus"></p></section>` : ''}
     <section class="panel"><h2>Akun</h2>
       <p class="sub">Keluar dari aplikasi di perangkat ini.</p>
       <button type="button" class="secondary" id="settingsLogout">Keluar</button></section>
@@ -1128,8 +1149,28 @@ function pagePengaturan(box) {
           </fieldset>`;
         }).join('')}
         <p class="error" role="alert"></p><button>Simpan format nomor surat</button></form></section>` : ''}`;
+  const deviceToggle = box.querySelector('#deviceNotifToggle');
+  if (deviceToggle) {
+    const bridge = deviceNotifBridge();
+    const statusEl = box.querySelector('#deviceNotifStatus');
+    const renderDeviceStatus = () => {
+      let enabled = false, permission = true;
+      try { enabled = bridge.getDeviceNotificationsEnabled() === true; } catch {}
+      try { permission = bridge.hasNotificationPermission() === true; } catch {}
+      deviceToggle.checked = enabled;
+      statusEl.textContent = !enabled ? 'Notifikasi perangkat mati.'
+        : permission ? 'Notifikasi perangkat aktif.'
+        : 'Aktif, tetapi izin notifikasi belum diberikan. Izinkan saat diminta, atau lewat Pengaturan HP > Aplikasi > Layanan Desa > Notifikasi.';
+    };
+    renderDeviceStatus();
+    deviceToggle.onchange = () => {
+      try { bridge.setDeviceNotificationsEnabled(deviceToggle.checked); } catch {}
+      setTimeout(renderDeviceStatus, 600);
+      notify(deviceToggle.checked ? 'Notifikasi perangkat diaktifkan.' : 'Notifikasi perangkat dimatikan.');
+    };
+  }
   box.querySelector('#settingsLogout').onclick = async () => {
-    try { await api('logout',{}); login(); } catch (error) { notify(error.message); }
+    try { await api('logout',{}); try { window.LayananDesaApp?.onLoggedOut?.(); } catch {} login(); } catch (error) { notify(error.message); }
   };
   bindForm(box.querySelector('#passwordForm'), async values => {
     if (values.newPassword !== values.repeatPassword) throw new Error('Kata sandi baru dan ulangannya tidak sama.');
